@@ -41,6 +41,8 @@ Windows 10 or 11, 64-bit.
 
 Vaani starts your own unmodified `claude` program and gives it her laptop tools through a local MCP server. She never sees, asks for or stores your Claude sign-in. Your plan's usage limits apply. Claude gets no shell from her and can write files only in `Documents\Vaani`. If you ship a product built on this, read Anthropic's [terms for Claude Code](https://code.claude.com/docs/en/legal-and-compliance) first.
 
+**Claude can use Vaani too.** Tick "Claude ऐप को मेरे हाथ दो" in the menu and open the `Vaani.mcpb` file she makes. The Claude desktop app can then open your browser, click, type, read windows and handle files through her, under the same rules, and Esc stops it. It is off until you turn it on. For Claude Code: `claude mcp add --scope user vaani -- "%LOCALAPPDATA%\Programs\Vaani\Vaani.exe" --mcp app`.
+
 Say "वाणी" at the start of a request that is not an everyday command. Without it, other talk stays on the laptop and is dropped. For half a minute after she answers you can go on without her name.
 
 ## What it can do
@@ -82,7 +84,7 @@ It is a filter, not a lock. A recording of the owner's voice will pass.
 
 ## How well does it hear Hindi?
 
-40 short commands spoken by two synthetic voices, on every push: 35 led to the right action, 5 to none, 0 to a wrong one. English app names in very short sentences are the weak spot ("क्रोम खोलो"). Real voices and rooms will differ.
+40 short commands spoken by two synthetic voices, on every push. In the last runs 32 to 35 led to the right action and nearly all the rest to none. One run read "the other Wi-Fi" as a network name, now fixed. English app names in very short sentences are the weak spot ("क्रोम खोलो"). Real voices and rooms will differ.
 
 ## Known limits
 

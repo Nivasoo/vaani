@@ -19,6 +19,14 @@ class ClaudeTests : IHost
             string a = ClaudeCode.Run("मौसम \"कैसा\" & है %PATH%", "Test", "likes tea", h, CancellationToken.None), b = ClaudeCode.Run("फिर", "Test", "", h, CancellationToken.None);
             Is(f + " talks to the tools", a == "ठीक: मौसम \"कैसा\" & है %PATH%", a); Is(f + " keeps the conversation", b == "ठीक: फिर again", b);
         }
+        using (var stop = new CancellationTokenSource())
+        {
+            System.Threading.Tasks.Task.Run(() => Bridge.Serve(Bridge.AppPipe, q => Bridge.Call(q, h, stop.Token), stop.Token)); string me = System.Reflection.Assembly.GetExecutingAssembly().Location, got = "";
+            var ps = new System.Diagnostics.Process[2]; for (int i = 0; i < 2; i++) ps[i] = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(me, "--mcp app") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true });
+            for (int k = 0; k < 6; k++) { var p = ps[k % 2]; p.StandardInput.WriteLine("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"open_url\",\"arguments\":{\"x\":" + k + "}}}"); p.StandardInput.Flush(); if (p.StandardOutput.ReadLine().Contains("did open_url " + k)) got += k; }
+            foreach (var p in ps) p.StandardInput.Close(); Is("two Claude windows take turns", got == "012345", got); stop.Cancel();
+        }
+        string ext = Bridge.Extension(AppDomain.CurrentDomain.BaseDirectory); Is("extension file", new FileInfo(ext).Length > 10000, ext);
         string id; Is("limit is told apart", ClaudeCode.Read("{\"is_error\":true,\"result\":\"You've hit your limit\"}", "", false, out id) == "problem: limit", none);
         Is("silent", ClaudeCode.Read("{\"is_error\":false,\"result\":\"SILENT\",\"session_id\":\"x\"}", "", false, out id) == "", none);
         Speak.Lang = "en"; byte[] pcm = Speak.Pcm("Task Manager closed"); Is("Windows voice gives sound: " + Speak.Voice, pcm != null && pcm.Length > 24000, pcm == null ? "null" : pcm.Length + "");

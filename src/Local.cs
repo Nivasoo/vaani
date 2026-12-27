@@ -178,7 +178,7 @@ namespace Vaani
             if (Is(t, "(?:टाइम|समय|वक्त|time) (?:क्या (?:हुआ है|हो रहा है|है)|बताओ|kya hua hai|batao)|कितने बजे हैं|कितने बजे है|कितना बजा है|किती वाजले|kitne baje hain?|what time is it|what is the time")) return S("@time", "status");
             if (Is(t, "(?:लैपटॉप|कंप्यूटर|laptop) (?:धीमा|स्लो|slow|हैंग)(?: क्यों)?(?: है| चल रहा है| हो गया है| क्यों है)*")) return S("@slow", "status");
             if (Is(t, "(?:कौन सा |कौन से )?(?:वाई ?फाई|वाईफाई|वायफाय|wi ?fi|इंटरनेट)(?: से)?(?: जुड़ा| लगा| connected)?(?: है| चल रहा है| status)+")) return S("@wifi", "wifi", "action", "status");
-            if ((m = Regex.Match(t, "^(.+?) (?:वाई ?फाई|वायफाय|wi ?fi)(?: से| पर| को| ला)? (?:जोड़ो|जोड दो|जोडो|जाओ|कनेक्ट" + Do + "|लगाओ|लगा दो|connect" + Do + "|jodo)$")).Success && !Is(m.Groups[1].Value, "दूसरे|दूसरा|किसी और|नए|dusre|another")) return S("@wifi", "wifi", "action", "connect", "name", m.Groups[1].Value);
+            if ((m = Regex.Match(t, "^(.+?) (?:वाई ?फाई|वायफाय|wi ?fi)(?: से| पर| को| ला)? (?:जोड़ो|जोड दो|जोडो|जाओ|कनेक्ट" + Do + "|लगाओ|लगा दो|connect" + Do + "|jodo)$")).Success && !Is(m.Groups[1].Value, "दूसर[ेाी]|किसी (?:और|दूसरे)|कोई और|नए|नया|dusr[aei]|another|new")) return S("@wifi", "wifi", "action", "connect", "name", m.Groups[1].Value);
 
             if (Is(t, "(?:नीचे|निचे|खाली|neeche|niche)(?: (?:स्क्रॉल|scroll|जाओ|करो|जा|jao))*" + Do + "|(?:स्क्रॉल|scroll) (?:डाउन|नीचे|down)" + Do + "|(?:स्क्रॉल|scroll)" + Do)) return S("", "scroll", "direction", "down", "amount", 6);
             if (Is(t, "(?:ऊपर|उपर|वर|upar)(?: (?:स्क्रॉल|scroll|जाओ|करो|जा|jao))*" + Do + "|(?:स्क्रॉल|scroll) (?:अप|ऊपर|up)" + Do)) return S("", "scroll", "direction", "up", "amount", 6);
@@ -201,7 +201,7 @@ namespace Vaani
             if ((m = Regex.Match(raw, @"^\s*(?:लिखो|टाइप करो|लिहा|likho|type)\s+(.+)$", RegexOptions.IgnoreCase | RegexOptions.Singleline)).Success) return S("लिख दिया", "type_text", "text", m.Groups[1].Value.Trim());
 
             // windows and apps
-            if (Is(t, "(?:यह |ये |इस |ही |this )?(?:विंडो|विन्डो|window|ऐप|एप|app)(?: को)? " + Shut + "|(?:इसे|इसको|यह|ये|ise|isko) " + Shut + "|close (?:this|the window|this window)")) return S("@closed", "close_app", "name", "");
+            if (Is(t, "(?:यह |ये |इस |ही |this )?(?:विंडो|विन्डो|विडो|window|ऐप|एप|app)(?: को)? " + Shut + "|(?:इसे|इसको|यह|ये|ise|isko) " + Shut + "|close (?:this|the window|this window)")) return S("@closed", "close_app", "name", "");
             if ((m = Regex.Match(t, "^(?:(.+?) )?(?:को )?(?:मिनिमाइज|मिनीमाइज|छोटा|छोटी|minimize|chhota|chota)" + Do + "$")).Success) return Win("minimize", m.Groups[1].Value, "छोटा कर दिया");
             if ((m = Regex.Match(t, "^(?:(.+?) )?(?:को )?(?:मैक्सिमाइज|मॅक्सिमाइज|बड़ा|बडा|बडी|फुल स्क्रीन|maximize|bada|full screen)" + Do + "$")).Success) return Win("maximize", m.Groups[1].Value, "बड़ा कर दिया");
             if ((m = Regex.Match(t, "^(.+?)(?: को| ला| ko)? (?:(?:बाएं|बायीं तरफ|लेफ्ट|डावीकडे|left)(?: में| साइड)?) (?:लगाओ|करो|कर दो|लाव|lagao|karo)$")).Success) return Win("left", m.Groups[1].Value, "बाईं तरफ लगा दिया");

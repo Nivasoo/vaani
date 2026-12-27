@@ -17,7 +17,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Vaani")]
 [assembly: AssemblyProduct("Vaani")]
 [assembly: AssemblyCompany("KK15 AI Technology Pvt. Ltd.")]
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
 
 namespace Vaani
 {
@@ -79,7 +79,7 @@ namespace Vaani
         // Without a key the laptop listens and speaks by itself, and the person's own Claude Code thinks. With Gemini chosen, Gemini does all three.
         static bool UseGemini { get { return Store.Get("engine", "claude") == "gemini" && Store.Key != "" && !geminiFull; } }
         static volatile bool geminiFull; Ear ear; long earAt; readonly object earLock = new object(); Sentence sentence; CancellationTokenSource job; readonly SemaphoreSlim jobs = new SemaphoreSlim(1); int waiting; long talkAt = -100000;
-        bool Awake { get { return running != null || on || job != null; } }
+        bool Awake { get { return running != null || on || job != null || handJob != null; } }
         static bool OwnerOnly { get { return Store.Get("ownerOnly", "yes") == "yes"; } }
         static string Here(string f) { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, f); }
         readonly float dpi = 1f; double level; Point orbAt; readonly Stopwatch clock = Stopwatch.StartNew(); double lastDraw; Bitmap canvas;
@@ -113,13 +113,13 @@ namespace Vaani
             base.OnHandleCreated(e);
             N.SetWindowDisplayAffinity(Handle, 0x11); // keep the bar out of the pictures
             bool a = N.RegisterHotKey(Handle, 1, 0x4003, 0x20), b = N.RegisterHotKey(Handle, 2, 0x4003, 0x51);
-            spin.Start(); Say(a ? "गोले पर क्लिक करके या Ctrl+Alt+Space दबाकर बोलिए" : "गोले पर क्लिक करके बोलिए"); Log.Line("start 0.3");
+            spin.Start(); Say(a ? "गोले पर क्लिक करके या Ctrl+Alt+Space दबाकर बोलिए" : "गोले पर क्लिक करके बोलिए"); Log.Line("start 0.4");
             watch = new Watch();
             watch.Escape += delegate { Halt("रुक गई"); };
             watch.Took += delegate { if (acting && !asking && Environment.TickCount - Interlocked.Read(ref askedAt) > 1200) { Interlocked.Exchange(ref tookAt, Environment.TickCount); StopJob(); Session s = session; if (s != null) s.StopAction(); } };
             tick.Start();
         }
-        protected override void OnShown(EventArgs e) { base.OnShown(e); BeginInvoke(new Action(delegate { if (OwnerOnly && Store.Owner == null) Learn(); PhoneOn(); if ((!OwnerOnly || Store.Owner != null) && Store.Get("autoListen", "no") == "yes") TurnOn(); })); }
+        protected override void OnShown(EventArgs e) { base.OnShown(e); BeginInvoke(new Action(delegate { if (Store.Get("hands", "no") == "yes") HandsOn(); if (OwnerOnly && Store.Owner == null) Learn(); PhoneOn(); if ((!OwnerOnly || Store.Owner != null) && Store.Get("autoListen", "no") == "yes") TurnOn(); })); }
 
         protected override void WndProc(ref Message m)
         {
@@ -128,7 +128,7 @@ namespace Vaani
         }
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            tick.Stop(); spin.Stop(); Stop(""); tray.Visible = false; if (vad != null) vad.Dispose(); if (remote != null) remote.Dispose(); if (print != null) print.Dispose(); StopJob(); lock (earLock) if (ear != null) { ear.Dispose(); ear = null; }
+            tick.Stop(); spin.Stop(); Stop(""); tray.Visible = false; if (vad != null) vad.Dispose(); if (remote != null) remote.Dispose(); if (print != null) print.Dispose(); StopJob(); if (hands != null) hands.Cancel(); lock (earLock) if (ear != null) { ear.Dispose(); ear = null; }
             N.UnregisterHotKey(Handle, 1); N.UnregisterHotKey(Handle, 2);
             if (watch != null) watch.Dispose();
             base.OnFormClosing(e);
@@ -206,7 +206,32 @@ namespace Vaani
             if (steps == null) talkAt = Environment.TickCount;
         }
         void PhoneSay(string t) { if (!fromPhone || UseGemini && running != null) return; phoneSaid = t; PhoneAnswer(); }
-        void StopJob() { var j = job; if (j != null) try { j.Cancel(); } catch (ObjectDisposedException) { } }
+        void StopJob() { foreach (var j in new[] { job, handJob }) if (j != null) try { j.Cancel(); } catch (ObjectDisposedException) { } }
+
+        // ---------- the Claude app working through Vaani ----------
+        CancellationTokenSource hands, handJob;
+        void HandsOn()
+        {
+            if (hands != null) return; var h = hands = new CancellationTokenSource();
+            Task.Run(() => Bridge.Serve(Bridge.AppPipe, q =>
+            {
+                jobs.Wait(h.Token); var mine = handJob = new CancellationTokenSource();
+                try { Ui(delegate { Set(State.Working, "Claude ऐप काम कर रहा है"); }); return Bridge.Call(q, this, mine.Token); }
+                finally { handJob = null; jobs.Release(); Ui(delegate { Set(running != null || on ? State.Listening : State.Off, null); }); }
+            }, h.Token));
+        }
+        void Hands()
+        {
+            if (hands != null) { Store.Set("hands", "no"); StopJob(); hands.Cancel(); hands = null; Say("Claude ऐप का हाथ हटा दिया"); return; }
+            if (MessageBox.Show(this, "इससे आपके लैपटॉप का Claude ऐप मेरे ज़रिए लैपटॉप चला सकेगा: ब्राउज़र और ऐप खोलना, क्लिक, लिखना, फाइल, वाई-फाई। स्क्रीन की तस्वीर Claude को जाएगी।\n\nपैसे, डिलीट और पासवर्ड के नियम वही रहेंगे, और Esc से काम रुकेगा। चालू करूँ?", "वाणी", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            Store.Set("hands", "yes"); HandsOn();
+            try
+            {
+                string f = Bridge.Extension(ClaudeCode.Work); Process.Start("explorer.exe", "/select,\"" + f + "\"");
+                MessageBox.Show(this, "एक बार का काम: खुले हुए फोल्डर में \"Vaani.mcpb\" पर डबल क्लिक कीजिए और Claude ऐप में Install दबाइए।\n\nन खुले तो Claude ऐप > Settings > Extensions खोलकर इस फाइल को वहाँ खींच दीजिए।", "वाणी");
+            }
+            catch (Exception e) { Log.Line("extension: " + e.Message); Say("Claude वाली फाइल नहीं बन पाई"); }
+        }
 
         void LoadVoice() { if (print == null) print = new VoicePrint(Here("voice.onnx")); if (vad == null) vad = new VadModel(Here("silero_vad.onnx")); }
 
@@ -258,7 +283,7 @@ namespace Vaani
         }
         void Halt(string why)
         {
-            Session s = session; if (s == null && job == null) return;
+            Session s = session; if (s == null && job == null && handJob == null) return;
             StopJob(); if (s != null) s.StopAction(); if (speaker != null) speaker.Hush();
             Interlocked.Exchange(ref tookAt, Environment.TickCount);
             Set(on || s != null ? State.Listening : State.Off, why);
@@ -639,6 +664,7 @@ namespace Vaani
             bool gem = Store.Get("engine", "claude") == "gemini";
             menu.Items.Add(new ToolStripMenuItem("दिमाग़: Claude (key नहीं चाहिए)", null, delegate { Pick("claude"); }) { Checked = !gem });
             menu.Items.Add(new ToolStripMenuItem("दिमाग़: Gemini Live (key चाहिए)", null, delegate { if (Store.Key == "") AskKey(); if (Store.Key != "") Pick("gemini"); }) { Checked = gem });
+            Switch("Claude ऐप को मेरे हाथ दो", hands != null, () => Hands());
             menu.Items.Add("Claude से जोड़िए…", null, delegate { JoinClaude(); });
             if (Speak.Voice == null) menu.Items.Add("बोलने के लिए हिंदी आवाज़ लगाइए…", null, delegate { Speak.Forget(); MessageBox.Show(this, "Windows की सेटिंग खुलेगी। \"Add voices\" दबाकर Hindi (India) चुनिए। लगने के बाद वाणी को बंद करके दोबारा खोलिए।", "वाणी"); Process.Start("ms-settings:speech"); });
             if (gem) menu.Items.Add("Gemini key बदलिए…", null, delegate { AskKey(); });
