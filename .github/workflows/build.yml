@@ -66,6 +66,7 @@ jobs:
           if ($p.HasExited) { Get-Content out/log.txt -ErrorAction SilentlyContinue; throw "Vaani closed by itself" }
           $p.Refresh(); "running, $([int]($p.WorkingSet64 / 1MB)) MB"
           Stop-Process $p
+          cmd /c assoc .html; cmd /c ftype MSEdgeHTM
           $t = Start-Process out/Vaani.exe --selftest -PassThru
           if (-not $t.WaitForExit(150000)) { "self test did not finish"; Get-Content out/selftest.txt -Encoding utf8; Get-Process | Where-Object MainWindowTitle | Select-Object Name, MainWindowTitle | Format-Table -AutoSize; Stop-Process $t -Force; exit 1 }
           Get-Content out/selftest.txt -Encoding utf8

@@ -159,8 +159,10 @@ namespace Vaani
         public static Win OpenAndShow(string path, System.Threading.CancellationToken stop)
         {
             var before = new Dictionary<IntPtr, string>(); foreach (Win w in All()) before[w.Handle] = w.Title;
-            string name = System.IO.Path.GetFileNameWithoutExtension(path).ToLowerInvariant(); System.Diagnostics.Process.Start(path); Win got = null;
-            for (int i = 0; i < 25 && got == null; i++)
+            string name = System.IO.Path.GetFileNameWithoutExtension(path).ToLowerInvariant(); Win got = null;
+            // Windows can keep the caller waiting while a slow program starts, so this happens on its own thread.
+            Exception bad = null; var t = new System.Threading.Thread(() => { try { using (System.Diagnostics.Process.Start(path)) { } } catch (Exception e) { bad = e; } }) { IsBackground = true }; t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start(); t.Join(3000); if (bad != null) throw bad;
+            for (int i = 0; i < 40 && got == null; i++)
             {
                 if (stop.WaitHandle.WaitOne(400)) throw new OperationCanceledException(); string old;
                 foreach (Win w in All()) if (!Rules.IsClaudeApp(w.Process) && w.Title != "" && (!before.TryGetValue(w.Handle, out old) || (old != w.Title && (Rules.IsBrowser(w.Process) || w.Title.ToLowerInvariant().Contains(name))))) { got = w; break; }
