@@ -33,7 +33,7 @@ namespace Vaani
                 if (c >= '\u0966' && c <= '\u096F') { b.Append((char)('0' + c - '\u0966')); continue; }
                 b.Append(char.IsLetterOrDigit(c) || (c >= '\u0900' && c <= '\u0963') ? c : ' ');
             }
-            return Regex.Replace(b.ToString(), " +", " ").Trim();
+            return Regex.Replace(Regex.Replace(b.ToString(), "([\u093E-\u094C])[\u093E-\u094C]+", "$1"), " +", " ").Trim();
         }
 
         // Rough sound of a word in Latin consonants, so that "नोट पैड", "notepad" and "note pad" are the same.
@@ -104,7 +104,7 @@ namespace Vaani
             string raw = (said ?? "").Trim(); string t = Clean(raw);
             t = Regex.Replace(t, "^(?:(?:हे|अरे|ओ|हेलो|hey|ok|hello) )?(?:वाणी|वानी|बानी|vaani|vani)(?: जी)? ", ""); t = Regex.Replace(t, "^(?:अब|जरा|प्लीज|कृपया|please|ab|zara) ", ""); t = Regex.Replace(t, " (?:प्लीज|please|ना|जरा|यार|अभी|जल्दी)$", "");
             if (t == "" || t.Length > 160) return null;
-            Step one = One(t, raw); if (one != null) return new List<Step> { one };
+            Step one = One(t, raw) ?? Near(t); if (one != null) return new List<Step> { one };
             foreach (string cut in new[] { " और फिर ", " और ", " फिर ", " आणि ", " aur ", " and then ", " and ", " then " })
             {
                 int at = t.IndexOf(cut, StringComparison.Ordinal); if (at < 1) continue;
@@ -116,6 +116,32 @@ namespace Vaani
             return null;
         }
 
+        // The ear sometimes slips on a short English word. A sentence that sounds almost exactly like one harmless command, and like no other, counts as it.
+        static string Full(string s)
+        {
+            const string v = "ािीुूृेैोौॉॅअआइईउऊएऐओऔऑ", u = "aiiuureeooooaaiiuueeooo"; var b = new StringBuilder();
+            foreach (char c in Clean(s)) { int i = Dev.IndexOf(c); char o; if (i >= 0) o = c == 'ह' ? 'h' : c == 'य' ? 'y' : Lat[i]; else if ((i = v.IndexOf(c)) >= 0) o = u[i]; else if (c == '\u0902') o = 'n'; else if (c >= 'a' && c <= 'z') o = c; else continue; if (b.Length == 0 || b[b.Length - 1] != o) b.Append(o); }
+            return b.ToString();
+        }
+        static List<KeyValuePair<string, string>> harmless; // sound, sentence
+        static Step Near(string t)
+        {
+            if (harmless == null)
+            {
+                var l = new List<KeyValuePair<string, string>>(); Action<string> add = x => l.Add(new KeyValuePair<string, string>(Full(x), x));
+                foreach (string[,] a in new[] { AppNames, Sites }) for (int i = 0; i < a.GetLength(0); i++) foreach (string n in a[i, 1].Split('|')) if (n[0] > 'z') { add(n + " खोलो"); add(n + " खोल दो"); }
+                foreach (string x in "स्क्रीनशॉट लो|स्क्रीनशॉट ले लो|डेस्कटॉप दिखाओ|नीचे स्क्रॉल करो|ऊपर स्क्रॉल करो|गाना रोको|नया टैब खोलो|आवाज़ कम करो|आवाज़ ज्यादा करो|आवाज़ बढ़ाओ".Split('|')) add(x); harmless = l;
+            }
+            // For "open something" only the name counts, or the shared word "open" would make everything look alike.
+            Match m = Regex.Match(t, "^(.+?)(?: को)? " + Open + "$"); string s = Full(m.Success ? m.Groups[1].Value : t); if (s.Length < (m.Success ? 5 : 7)) return null; double best = 9, next = 9; string say = null; string act = null;
+            foreach (var h in harmless)
+            {
+                string k0 = h.Key; if (m.Success) { if (!h.Value.EndsWith(" खोलो")) continue; k0 = Full(h.Value.Substring(0, h.Value.Length - 5)); } double d = (double)Distance(s, k0) / Math.Max(s.Length, k0.Length); if (d > 0.45) continue; Step x = One(Clean(h.Value), h.Value); if (x == null) continue; string k = x.Tool + Json.Write(x.Args);
+                if (k == act) { best = Math.Min(best, d); continue; } if (d < best) { next = best; best = d; act = k; say = h.Value; } else if (d < next) next = d;
+            }
+            return say != null && best <= (m.Success ? 0.3 : 0.25) && next - best >= 0.08 ? One(Clean(say), say) : null;
+        }
+
         static Step One(string t, string raw)
         {
             Match m; int n = Num(t);
@@ -123,7 +149,7 @@ namespace Vaani
             if (Is(t, "(?:सो जाओ|चुप|चुप हो जाओ|चुप रहो|बंद हो जाओ|माइक बंद करो|झोप|so jao|chup|chup ho jao|go to sleep|sleep)")) return S("", "sleep");
             if (Is(t, "(?:स्क्रीन ?शॉट|स्क्रीन ?शोट|screen ?shot|take a screenshot)" + Do)) return S("स्क्रीनशॉट ले लिया", "screenshot");
             if (Is(t, "(?:डेस्कटॉप|डेस्क टॉप|desktop)(?: पर जाओ| दिखाओ| दिखा दो| दाखवा| dikhao| par jao)|(?:सब|सारी|सभी) (?:विंडो |विंडोज )?(?:छोटी|मिनिमाइज)" + Do + "|show desktop")) return S("डेस्कटॉप सामने है", "window", "action", "show_desktop");
-            if (Is(t, "(?:लैपटॉप|लैप ?टॉप|स्क्रीन|कंप्यूटर|लॅपटॉप|laptop|screen|computer) (?:लॉक|lock)" + Do + "|lock the (?:laptop|screen)|(?:लॉक|lock)" + Do)) return S("लॉक कर दिया", "system", "action", "lock");
+            if (Is(t, "(?:लैपटॉप|लैप ?टॉप|स्क्रीन|कंप्यूटर|लॅपटॉप|laptop|screen|computer) (?:लॉक|लॉ|lock)" + Do + "|lock the (?:laptop|screen)|(?:लॉक|lock)" + Do)) return S("लॉक कर दिया", "system", "action", "lock");
             if (Is(t, "(?:लैपटॉप|कंप्यूटर|लॅपटॉप|laptop|computer) (?:को )?(?:रीस्टार्ट|रिस्टार्ट|restart)" + Do)) return S("रीस्टार्ट हो रहा है", "system", "action", "restart");
             if (Is(t, "(?:लैपटॉप|कंप्यूटर|लॅपटॉप|laptop|computer|सिस्टम) (?:को )?(?:" + Shut + "|शट ?डाउन" + Do + "|shut ?down" + Do + ")|shut ?down")) return S("बंद हो रहा है", "system", "action", "shutdown");
 
@@ -156,7 +182,7 @@ namespace Vaani
 
             if (Is(t, "(?:नीचे|निचे|खाली|neeche|niche)(?: (?:स्क्रॉल|scroll|जाओ|करो|जा|jao))*" + Do + "|(?:स्क्रॉल|scroll) (?:डाउन|नीचे|down)" + Do + "|(?:स्क्रॉल|scroll)" + Do)) return S("", "scroll", "direction", "down", "amount", 6);
             if (Is(t, "(?:ऊपर|उपर|वर|upar)(?: (?:स्क्रॉल|scroll|जाओ|करो|जा|jao))*" + Do + "|(?:स्क्रॉल|scroll) (?:अप|ऊपर|up)" + Do)) return S("", "scroll", "direction", "up", "amount", 6);
-            if (Is(t, "(?:गाना|वीडियो|म्यूजिक|music|song|video|gana)? ?(?:रोक|रोको|रोक दो|पॉज|पॉज करो|pause|pause karo|roko|rok do)|(?:गाना|वीडियो|म्यूजिक|gana|music) " + Shut)) return S("", "press_keys", "keys", "playpause");
+            if (Is(t, "(?:गाना|वीडियो|म्यूजिक|music|song|video|gana)? ?(?:रोक|रोको|रोक दो|रुको|पॉज|पॉज करो|pause|pause karo|roko|rok do)|(?:गाना|वीडियो|म्यूजिक|gana|music) " + Shut)) return S("", "press_keys", "keys", "playpause");
             if (Is(t, "(?:फिर से |दोबारा )?(?:गाना |वीडियो )?(?:फिर से |दोबारा )(?:चलाओ|चालू करो)|resume")) return S("", "press_keys", "keys", "playpause");
             if (Is(t, "(?:एंटर|इंटर|enter)(?: दबाओ| मारो| दबा दो| dabao)?" + Do)) return S("", "press_keys", "keys", "enter");
             if (Is(t, "(?:पीछे|वापस|back|मागे)(?: जाओ| जा| jao)?")) return S("", "press_keys", "keys", "alt+left");
