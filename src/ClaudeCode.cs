@@ -52,47 +52,66 @@ namespace Vaani
             string exe = Find(); Directory.CreateDirectory(Work);
             Process.Start(Direct(new ProcessStartInfo(Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe", "/d /s /k \"\"" + exe + "\" --settings \"" + DirectSettings() + "\" auth login\"") { UseShellExecute = false, WorkingDirectory = Work }));
         }
-        public static void Fresh() { session = ""; }
+        public static void Fresh() { lock (one) { session = ""; Drop(); } }
 
-        // Runs one request. Returns the words to say. "problem: ..." when Claude Code could not do it.
-        public static string Run(string text, string name, string facts, IHost host, CancellationToken stop)
+        // One claude program stays open during a conversation, so only the first request waits for it to start.
+        class Live { public Process P; public Stream In; public System.Collections.Concurrent.BlockingCollection<string> Lines = new System.Collections.Concurrent.BlockingCollection<string>(); public StringBuilder Err = new StringBuilder(); public CancellationTokenSource Tools = new CancellationTokenSource(); public bool Resumed; }
+        static Live live; static int usedAt; static readonly object one = new object(); static CancellationToken current;
+        static Live Start(string name, string facts, IHost host, string resume)
         {
-            string exe = Find(); if (exe == null) return "problem: missing";
+            string exe = Find(); if (exe == null) return null;
             Directory.CreateDirectory(Work); string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Vaani"); Directory.CreateDirectory(dir);
             string pipe = "vaani-" + Guid.NewGuid().ToString("N"), cfg = Path.Combine(dir, "claude-tools.json"), rules = Path.Combine(dir, "claude-rules.txt"); var utf = new UTF8Encoding(false);
             File.WriteAllText(cfg, Json.Write(Json.Obj("mcpServers", Json.Obj("vaani", Json.Obj("command", System.Reflection.Assembly.GetExecutingAssembly().Location, "args", new[] { "--mcp", pipe })))), utf);
             File.WriteAllText(rules, Rules(name, facts), utf);
-            if (Environment.TickCount - sessionAt > 15 * 60000) session = "";
-            string say = Once(exe, text, cfg, rules, session, pipe, host, stop);
-            if (say == "problem: resume") { session = ""; say = Once(exe, text, cfg, rules, "", pipe, host, stop); }
-            return say;
+            string args = Arguments(cfg, rules, resume); bool cmd = exe.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase);
+            var i = new ProcessStartInfo(cmd ? Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe" : exe, cmd ? "/d /s /c \"\"" + exe + "\" " + args + "\"" : args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Work, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+            var l = new Live { Resumed = resume != "" }; Task.Run(() => Bridge.Serve(pipe, q => Bridge.Call(q, host, current), l.Tools.Token));
+            l.P = Process.Start(Direct(i)); l.In = l.P.StandardInput.BaseStream;
+            l.P.OutputDataReceived += (o, e) => { if (e.Data == null) l.Lines.CompleteAdding(); else if (!l.Lines.IsAddingCompleted) l.Lines.Add(e.Data); }; l.P.ErrorDataReceived += (o, e) => { if (e.Data != null && l.Err.Length < 4000) l.Err.AppendLine(e.Data); };
+            l.P.BeginOutputReadLine(); l.P.BeginErrorReadLine(); usedAt = Environment.TickCount; return l;
+        }
+        static string Recent() { if (unchecked(Environment.TickCount - sessionAt) > 15 * 60000) session = ""; return session; }
+        // Starts claude ahead of time. Costs nothing: no request is sent.
+        public static void Warm(string name, string facts, IHost host) { if (!Monitor.TryEnter(one)) return; try { if (live == null || live.P.HasExited) { Drop(); live = Start(name, facts, host, Recent()); } } catch (Exception e) { Log.Line("claude: " + e.Message); } finally { Monitor.Exit(one); } }
+        static void Drop() { var l = live; live = null; if (l == null) return; l.Tools.Cancel(); Kill(l.P); l.P.Dispose(); }
+        public static void Rest(int idleMs) { if (!Monitor.TryEnter(one)) return; try { if (live != null && unchecked(Environment.TickCount - usedAt) > idleMs) Drop(); } finally { Monitor.Exit(one); } }
+
+        // Runs one request. Returns the words to say. "problem: ..." when Claude Code could not do it.
+        public static string Run(string text, string name, string facts, IHost host, CancellationToken stop)
+        {
+            lock (one)
+            {
+                string say = Once(text, name, facts, host, stop);
+                if (say == "problem: resume") { session = ""; Drop(); say = Once(text, name, facts, host, stop); }
+                if (say.StartsWith("problem:")) Drop(); return say;
+            }
         }
         public static string Arguments(string cfg, string rules, string resume)
         {
             // Only Vaani's tools, Claude's skills, web reading, and files inside the Vaani folder. No shell. Anything else is denied, not asked.
-            return "-p --output-format json --model sonnet --max-turns 40 --permission-mode dontAsk --strict-mcp-config --mcp-config \"" + cfg + "\" --append-system-prompt-file \"" + rules + "\"" +
+            return "-p --input-format stream-json --output-format stream-json --verbose --model sonnet --effort low --max-turns 40 --permission-mode dontAsk --strict-mcp-config --mcp-config \"" + cfg + "\" --append-system-prompt-file \"" + rules + "\"" +
                 " --settings \"" + DirectSettings() + "\" --tools \"Skill,Read,Glob,Grep,Write,Edit,WebSearch,WebFetch\" --allowedTools \"mcp__vaani,Skill,WebSearch,WebFetch,Read(./**),Write(./**),Edit(./**)\"" + (resume == "" ? "" : " --resume " + resume);
         }
-        static string Once(string exe, string text, string cfg, string rules, string resume, string pipe, IHost host, CancellationToken stop)
+        static string Once(string text, string name, string facts, IHost host, CancellationToken stop)
         {
-            string args = Arguments(cfg, rules, resume); bool cmd = exe.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase);
-            var i = new ProcessStartInfo(cmd ? Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe" : exe, cmd ? "/d /s /c \"\"" + exe + "\" " + args + "\"" : args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Work, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
-            using (var done = CancellationTokenSource.CreateLinkedTokenSource(stop))
+            if (live != null && live.P.HasExited) Drop();
+            if (live == null) live = Start(name, facts, host, Recent()); if (live == null) return "problem: missing";
+            var l = live; current = stop; usedAt = Environment.TickCount;
+            using (stop.Register(() => Kill(l.P)))
             {
-                var server = Task.Run(() => Bridge.Serve(pipe, host, done.Token));
-                try
+                byte[] b = new UTF8Encoding(false).GetBytes(Json.Write(Json.Obj("type", "user", "message", Json.Obj("role", "user", "content", new object[] { Json.Obj("type", "text", "text", text) }))) + "\n");
+                try { l.In.Write(b, 0, b.Length); l.In.Flush(); } catch (IOException) { }
+                int until = Environment.TickCount + 10 * 60000; string line;
+                while (true)
                 {
-                    using (Process p = Process.Start(Direct(i))) using (stop.Register(() => Kill(p)))
-                    {
-                        var got = p.StandardOutput.ReadToEndAsync(); var err = p.StandardError.ReadToEndAsync();
-                        byte[] b = new UTF8Encoding(false).GetBytes(text); p.StandardInput.BaseStream.Write(b, 0, b.Length); p.StandardInput.BaseStream.Flush(); p.StandardInput.Close();
-                        if (!p.WaitForExit(10 * 60000)) { Kill(p); return "problem: too long"; }
-                        stop.ThrowIfCancellationRequested(); string id, say = Read(got.Result, err.Result, resume != "", out id);
-                        if (id != "") { session = id; sessionAt = Environment.TickCount; }
-                        return say;
-                    }
+                    if (!l.Lines.TryTake(out line, 500)) { if (stop.IsCancellationRequested) { Drop(); throw new OperationCanceledException(); } if (l.Lines.IsCompleted) break; if (unchecked(Environment.TickCount - until) > 0) return "problem: too long"; continue; }
+                    usedAt = Environment.TickCount; if (line.IndexOf("\"result\"", StringComparison.Ordinal) < 0) continue; Dictionary<string, object> d = null; try { d = Json.Read(line); } catch (Exception) { }
+                    if (Json.Str(d, "type") != "result") continue;
+                    if (stop.IsCancellationRequested) { Drop(); throw new OperationCanceledException(); }
+                    string id, say = Read(line, l.Err.ToString(), l.Resumed, out id); if (id != "") { session = id; sessionAt = Environment.TickCount; } l.Resumed = false; return say;
                 }
-                finally { done.Cancel(); }
+                stop.ThrowIfCancellationRequested(); string none; return Read("", l.Err.ToString(), l.Resumed, out none);
             }
         }
         // Ends the claude program we started, together with the tool process under it.
@@ -161,7 +180,7 @@ namespace Vaani
         }
         public static string Manifest()
         {
-            return Json.Write(Json.Obj("manifest_version", "0.3", "name", "vaani", "display_name", "Vaani", "version", "0.4.2", "description", "Lets Claude use this Windows laptop through Vaani: open apps and web pages, click, type, read windows, files, volume, Wi-Fi.",
+            return Json.Write(Json.Obj("manifest_version", "0.3", "name", "vaani", "display_name", "Vaani", "version", "0.5.0", "description", "Lets Claude use this Windows laptop through Vaani: open apps and web pages, click, type, read windows, files, volume, Wi-Fi.",
                 "author", Json.Obj("name", "Prashik Milind Bansod"), "license", "MIT", "compatibility", Json.Obj("platforms", new[] { "win32" }),
                 "server", Json.Obj("type", "binary", "entry_point", "Vaani.exe", "mcp_config", Json.Obj("command", "${__dirname}/Vaani.exe", "args", new[] { "--mcp", "app" })),
                 "tools", Offered().Select(t => (object)Json.Obj("name", Json.Str(t, "name"), "description", Json.Str(t, "description"))).ToArray()));
@@ -229,13 +248,13 @@ namespace Vaani
     // Collects one spoken sentence from what the voice gate lets through.
     public class Sentence
     {
-        readonly List<byte[]> got = new List<byte[]>(); int quiet, size; public event Action Began; public event Action<byte[]> Ended;
+        readonly List<byte[]> got = new List<byte[]>(); int quiet, size; public bool Open { get { return size > 0; } } public event Action Began; public event Action<byte[]> Ended;
         public void Push(byte[] p)
         {
             bool voice = VoiceGate.Loudness(p) > 1; if (size == 0 && !voice) return; // blocked sound is pure silence
             if (size == 0 && Began != null) Began();
             got.Add(p); size += p.Length; quiet = voice ? 0 : quiet + p.Length;
-            if (quiet >= 11200 || size > 32000 * 25) Flush(); // 0.35 s after the gate has closed, or 25 seconds
+            if (quiet > 0 || size > 32000 * 25) Flush(); // the gate has closed, or 25 seconds
         }
         void Flush() { byte[] all = VoiceGate.Join(got); Reset(); if (Ended != null) Ended(all); }
         public void Reset() { got.Clear(); size = quiet = 0; }

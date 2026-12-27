@@ -120,6 +120,7 @@ namespace Vaani
         public static readonly Dictionary<string, string> Folders = new Dictionary<string, string> { { "downloads", "shell:Downloads" }, { "documents", "shell:Personal" }, { "pictures", "shell:My Pictures" }, { "desktop", "shell:Desktop" }, { "music", "shell:My Music" }, { "videos", "shell:My Video" }, { "this_pc", "shell:MyComputerFolder" } };
         [StructLayout(LayoutKind.Sequential)] class Mem { public int size = 64, load; public ulong total, free, a, b, c, d, e; }
         [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx([In, Out] Mem m);
+        public static int MemoryLoad { get { var m = new Mem(); GlobalMemoryStatusEx(m); return m.load; } }
         public static string Status()
         {
             var s = new StringBuilder(); var p = System.Windows.Forms.SystemInformation.PowerStatus; var m = new Mem(); GlobalMemoryStatusEx(m); var c = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));

@@ -17,7 +17,8 @@ class ClaudeTests : IHost
             string fake = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "FakeClaude.exe"); if (f == "claude.exe") File.Copy(fake, Path.Combine(dir, f)); else File.WriteAllText(Path.Combine(dir, f), "@\"" + fake + "\" %*\r\n");
             if (ClaudeCode.Find() != Path.Combine(dir, f)) { Console.WriteLine("skip " + f + ": " + ClaudeCode.Find()); continue; }
             string a = ClaudeCode.Run("मौसम \"कैसा\" & है %PATH%", "Test", "likes tea", h, CancellationToken.None), b = ClaudeCode.Run("फिर", "Test", "", h, CancellationToken.None);
-            Is(f + " talks to the tools", a == "ठीक: मौसम \"कैसा\" & है %PATH%", a); Is(f + " keeps the conversation", b == "ठीक: फिर again", b);
+            Is(f + " talks to the tools", a == "ठीक: मौसम \"कैसा\" & है %PATH%", a); Is(f + " keeps the conversation", b == "ठीक: फिर turn 2", b);
+            var slow = new CancellationTokenSource(); slow.Cancel(); bool stopped = false; try { ClaudeCode.Run("रुको", "Test", "", h, slow.Token); } catch (OperationCanceledException) { stopped = true; } string c = ClaudeCode.Run("अब", "Test", "", h, CancellationToken.None); Is(f + " can be stopped and comes back to the same conversation", stopped && c == "ठीक: अब resumed", stopped + " " + c); ClaudeCode.Fresh();
         }
         using (var stop = new CancellationTokenSource())
         {

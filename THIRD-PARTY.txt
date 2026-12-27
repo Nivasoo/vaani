@@ -4,5 +4,6 @@ Vaani uses these open-source parts, unchanged:
 - Silero VAD (silero_vad.onnx), MIT License, https://github.com/snakers4/silero-vad
 - WeSpeaker ResNet34-LM trained on VoxCeleb (voice.onnx), https://github.com/wenet-e2e/wespeaker , model licence CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
 - IndicConformer Hindi by AI4Bharat, IIT Madras (hindi.onnx, hindi-tokens.txt), MIT License, converted to ONNX at https://huggingface.co/daxpatel235/sherpa-onnx-indicconformer-hi-ctc-int8
+- Supertonic 3 by Supertone Inc. (voice folder), 8-bit version by the sherpa-onnx project, https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11 , BigScience Open RAIL-M License, https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE . Its use rules apply to you too: among others, do not use the voice to deceive people or to pose as a real person.
 
 Studied for ideas, no code copied: DeskDive, Jiwa, Opensky, OpenUltron.

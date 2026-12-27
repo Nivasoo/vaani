@@ -64,6 +64,8 @@ namespace Vaani
             if (a == null || b == null || a.Length != b.Length) return -1;
             double s = 0; for (int i = 0; i < a.Length; i++) s += a[i] * b[i]; return s;
         }
+        // Best match against everything the owner has taught: the first lesson and later corrections.
+        public static double Best(List<float[]> many, float[] b) { double m = -1; for (int i = 0; i < many.Count; i++) m = Math.Max(m, Match(many[i], b) - (i == 0 ? 0 : 0.04)); return m; }
         public static float[] Average(IEnumerable<float[]> many)
         {
             float[] sum = null;
@@ -110,9 +112,12 @@ namespace Vaani
     public class VoiceGate
     {
         public const int Rate = 32000; // bytes per second
-        const int CheckMs = 1200, ShortMs = 480, EndMs = 640, PrerollMs = 400, WindowMs = 2000;
+        const int CheckMs = 1200, ShortMs = 480, EndMs = 560, PrerollMs = 400, WindowMs = 2000;
         public double Threshold = 0.35, ShortThreshold = 0.28; // measured: see README
-        public double LastScore;
+        // Right after the owner has been heard, a slightly weaker match is enough: the same person usually goes on talking.
+        public double WarmThreshold = 0.20; public int WarmMs = 45000; int ownerAt = -10000000;
+        public double LastScore; public byte[] LastRefused; // sound of the last refused voice, so that the owner can say "that was me"
+        public bool Busy { get { return mode != Mode.Quiet; } }
         public event Action<bool, double> Decided;
         public Func<byte[], bool> IsSpeech; // a trained speech detector; without it loudness alone decides
 
@@ -139,7 +144,8 @@ namespace Vaani
         bool Pass()
         {
             LastScore = score(Join(voiced)); int t = 0; foreach (var b in voiced) t += Ms(b);
-            bool ok = LastScore >= (t < 1000 ? ShortThreshold : Threshold);
+            bool ok = LastScore >= (t < 1000 ? ShortThreshold : Threshold) || (LastScore >= WarmThreshold && unchecked(Environment.TickCount - ownerAt) < WarmMs);
+            if (ok && LastScore >= ShortThreshold) ownerAt = Environment.TickCount; if (!ok) LastRefused = Join(voiced);
             return ok;
         }
         void Tell(bool ok) { if (Decided != null) Decided(ok, LastScore); }

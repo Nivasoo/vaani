@@ -25,7 +25,7 @@ Say *"Task Manager बंद कर दो"*, *"अरिजीत का नय
 Windows 10 or 11, 64-bit.
 
 1. Download the [ZIP](https://github.com/Nivasoo/vaani/archive/refs/heads/main.zip) and choose **Extract All**.
-2. Run `INSTALL.bat`. It fetches about 180 MB of speech files from their official homes, checks each one, and builds the app. The build is not signed, so Windows may show a warning; the whole source is here to read.
+2. Run `INSTALL.bat`. It fetches about 330 MB of speech files from their official homes, checks each one, and builds the app. The build is not signed, so Windows may show a warning; the whole source is here to read.
 3. Read five sentences aloud so she learns your voice.
 4. Click the orb or press **Ctrl+Alt+Space**, and talk.
 
@@ -80,6 +80,8 @@ Measured with `tests/VoiceTest.cs` on 20 public recordings of 7 people, not in H
 | 0.8 seconds | 16 of 18 | 0 of 286 |
 | Full sentence, strong noise (6 dB) | 18 of 18 | 5 of 286 |
 
+Those numbers are for a limit of 0.35. In daily use on a real laptop the owner was sometimes refused, so the limit is now 0.28 (about 1 to 4 percent of short pieces from other people pass) and 0.20 for 45 seconds after the owner was heard. If she still refuses you, click the message beside the orb: she learns that voice too.
+
 It is a filter, not a lock. A recording of the owner's voice will pass.
 
 ## How well does it hear Hindi?
@@ -89,7 +91,7 @@ It is a filter, not a lock. A recording of the owner's voice will pass.
 ## Known limits
 
 - Without Gemini she hears Hindi best. Marathi and English spoken commands are less reliable; typed ones work.
-- She answers aloud only if Windows has a Hindi voice (menu > "बोलने के लिए हिंदी आवाज़"). Otherwise the answer is shown beside the orb.
+- Her voice is a synthetic one made on the laptop; choose from five in the menu, or the voice of Windows.
 - Phone voice notes need Gemini. Typed phone commands do not.
 - The listening model uses about 250 MB of memory and leaves after three quiet minutes.
 
@@ -104,6 +106,6 @@ It is a filter, not a lock. A recording of the owner's voice will pass.
 
 ## Credits
 
-Built on [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [ONNX Runtime](https://github.com/microsoft/onnxruntime), [Silero VAD](https://github.com/snakers4/silero-vad) and [WeSpeaker](https://github.com/wenet-e2e/wespeaker). Hindi hearing is [IndicConformer](https://huggingface.co/daxpatel235/sherpa-onnx-indicconformer-hi-ctc-int8) by AI4Bharat, IIT Madras. Ideas came from [DeskDive](https://github.com/lymvista/DeskDive), [Jiwa](https://github.com/AryaBandhu/jiwa), [Opensky](https://github.com/saadkamal/opensky) and [OpenUltron](https://github.com/codeWithNitish01/OpenUltron). Not affiliated with OpenAI, Google or Anthropic.
+Built on [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [ONNX Runtime](https://github.com/microsoft/onnxruntime), [Silero VAD](https://github.com/snakers4/silero-vad) and [WeSpeaker](https://github.com/wenet-e2e/wespeaker). Hindi hearing is [IndicConformer](https://huggingface.co/daxpatel235/sherpa-onnx-indicconformer-hi-ctc-int8) by AI4Bharat, IIT Madras. Her voice is [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone, under the Open RAIL-M licence, whose use rules apply to you as well. Ideas came from [DeskDive](https://github.com/lymvista/DeskDive), [Jiwa](https://github.com/AryaBandhu/jiwa), [Opensky](https://github.com/saadkamal/opensky) and [OpenUltron](https://github.com/codeWithNitish01/OpenUltron). Not affiliated with OpenAI, Google or Anthropic.
 
 [MIT License](LICENSE) © 2026 Prashik Milind Bansod, KK15 AI Technology Pvt. Ltd.
