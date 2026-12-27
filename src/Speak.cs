@@ -39,6 +39,7 @@ namespace Vaani
         {
             lock (gate)
             {
+                text = text.Trim(); if (text != "" && "।.!?".IndexOf(text[text.Length - 1]) < 0) text += lang == "hi" ? "।" : "."; // without an end mark the last word gets cut
                 if (t == IntPtr.Zero) return null; IntPtr g = Marshal.AllocHGlobal(104), x = Marshal.StringToHGlobalAnsi("{\"lang\":\"" + lang + "\"}"), a = IntPtr.Zero;
                 try
                 {

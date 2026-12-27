@@ -88,7 +88,7 @@ namespace Vaani
         // Without a key the laptop listens and speaks by itself, and the person's own Claude Code thinks. With Gemini chosen, Gemini does all three.
         static bool UseGemini { get { return Store.Get("engine", "claude") == "gemini" && Store.Key != "" && !geminiFull; } }
         static volatile bool geminiFull; Ear ear; long earAt; readonly object earLock = new object(); Sentence sentence; CancellationTokenSource job; readonly SemaphoreSlim jobs = new SemaphoreSlim(1); int waiting; long talkAt = -100000; volatile string held = ""; volatile List<float[]> owners = new List<float[]>(); long refusedAt = -100000; byte[] refused;
-        static int Who { get { int n; return int.TryParse(Store.Get("mouth", "1"), out n) ? n : 1; } }
+        static int Who { get { int n; return int.TryParse(Store.Get("mouth", "2"), out n) ? n : 2; } }
         bool Awake { get { return running != null || on || job != null || handJob != null; } }
         static bool OwnerOnly { get { return Store.Get("ownerOnly", "yes") == "yes"; } }
         static string Here(string f) { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, f); }
