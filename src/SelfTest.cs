@@ -33,6 +33,11 @@ namespace Vaani
                 if (Win.Front().Title.Contains("vaani-selftest")) Hand.Combo(Rules.ParseCombo("ctrl+w")); Thread.Sleep(900); return got == text ? "typed Hindi and English, " + list.Split('\n').Length + " controls read" : "FAIL saved " + got.Length + " characters, the field shows " + (field == null ? "nothing readable" : field.Length + "");
             });
             try { File.Delete(f); } catch (Exception) { }
+            Check("open a page in the browser", () =>
+            {
+                string h = Path.Combine(Path.GetTempPath(), "vaani-page.html"); File.WriteAllText(h, "<!doctype html><title>Vaani selftest page</title><h1>Vaani</h1>"); Win w = Win.OpenAndShow(h, none); Thread.Sleep(700); w = w == null ? null : Win.Front();
+                if (w == null || !w.Title.Contains("Vaani selftest page")) return "FAIL not in front: " + (w == null ? "no window" : w.Process); string p = w.Process; Hand.Combo(Rules.ParseCombo("ctrl+w")); Thread.Sleep(600); File.Delete(h); return "in front in " + p + ", tab closed again";
+            });
             Check("open and close Calculator", () => { string t, d; if (!Apps.Lookup("Calculator", out t, out d)) return "SKIP not installed"; if (Win.Find(t) != null) return "SKIP already open"; Apps.Launch(d); if (Wait(t, 9000) == null) return "FAIL did not open"; Thread.Sleep(800); string r = Win.Close(t, false); return r.StartsWith("closed") ? r : "FAIL " + r; });
             Check("close Task Manager", () =>
             {

@@ -155,6 +155,19 @@ namespace Vaani
             return w.WaitGone(1500) ? "closed by force: " + label : "failed: still open";
         }
 
+        // Opens a file and waits for the window that shows it, then brings that window to the front.
+        public static Win OpenAndShow(string path, System.Threading.CancellationToken stop)
+        {
+            var before = new Dictionary<IntPtr, string>(); foreach (Win w in All()) before[w.Handle] = w.Title;
+            string name = System.IO.Path.GetFileNameWithoutExtension(path).ToLowerInvariant(); System.Diagnostics.Process.Start(path); Win got = null;
+            for (int i = 0; i < 25 && got == null; i++)
+            {
+                if (stop.WaitHandle.WaitOne(400)) throw new OperationCanceledException(); string old;
+                foreach (Win w in All()) if (!Rules.IsClaudeApp(w.Process) && w.Title != "" && (!before.TryGetValue(w.Handle, out old) || (old != w.Title && (Rules.IsBrowser(w.Process) || w.Title.ToLowerInvariant().Contains(name))))) { got = w; break; }
+            }
+            if (got == null) foreach (Win w in All()) if (!Rules.IsClaudeApp(w.Process) && w.Title.ToLowerInvariant().Contains(name)) { got = w; break; }
+            if (got != null) { System.Threading.Thread.Sleep(500); got.Show(); System.Threading.Thread.Sleep(300); } return got;
+        }
         public static Win Find(string text)
         {
             string t = (text ?? "").Trim().ToLowerInvariant();

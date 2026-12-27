@@ -86,7 +86,7 @@ namespace Vaani
             string path = name; if (!Path.IsPathRooted(path)) { var l = Find(name); if (l.Count == 0) return "not found"; if (l.Count > 1 && act == "recycle") return "unclear, give the full path: \n" + string.Join("\n", l.ToArray()); path = l[0]; }
             if (!Mine(path) || !(File.Exists(path) || Directory.Exists(path))) return "refused: only the person's own files that exist";
             if (Rules.IsPrivate(Path.GetFileName(path))) return "refused: this file looks private";
-            if (act == "open") { if (Rules.IsProgramFile(path) && !ask("यह प्रोग्राम चलाऊँ?\n" + Path.GetFileName(path))) return "refused: the person said no"; Process.Start(path); return "opened: " + path; }
+            if (act == "open") { if (Rules.IsProgramFile(path) && !ask("यह प्रोग्राम चलाऊँ?\n" + Path.GetFileName(path))) return "refused: the person said no"; Win w = Win.OpenAndShow(path, CancellationToken.None); return "opened: " + path + (w == null ? "; no window for it is visible yet, use list_windows" : "; it is in front now, window title: " + w.Title); }
             if (act == "recycle") { if (Roots().Any(r => string.Equals(r.TrimEnd('\\'), Path.GetFullPath(path).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) return "refused: that is a main folder"; return N.Recycle(path) && !File.Exists(path) && !Directory.Exists(path) ? "moved to Recycle Bin: " + path : "failed: could not move it"; }
             return "failed: unknown action";
         }

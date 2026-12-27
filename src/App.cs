@@ -17,7 +17,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Vaani")]
 [assembly: AssemblyProduct("Vaani")]
 [assembly: AssemblyCompany("KK15 AI Technology Pvt. Ltd.")]
-[assembly: AssemblyVersion("0.4.1.0")]
+[assembly: AssemblyVersion("0.4.2.0")]
 
 namespace Vaani
 {
@@ -113,7 +113,7 @@ namespace Vaani
             base.OnHandleCreated(e);
             N.SetWindowDisplayAffinity(Handle, 0x11); // keep the bar out of the pictures
             bool a = N.RegisterHotKey(Handle, 1, 0x4003, 0x20), b = N.RegisterHotKey(Handle, 2, 0x4003, 0x51);
-            spin.Start(); Say(a ? "गोले पर क्लिक करके या Ctrl+Alt+Space दबाकर बोलिए" : "गोले पर क्लिक करके बोलिए"); Log.Line("start 0.4.1");
+            spin.Start(); Say(a ? "गोले पर क्लिक करके या Ctrl+Alt+Space दबाकर बोलिए" : "गोले पर क्लिक करके बोलिए"); Log.Line("start 0.4.2");
             watch = new Watch();
             watch.Escape += delegate { Halt("रुक गई"); };
             watch.Took += delegate { if (acting && !asking && Environment.TickCount - Interlocked.Read(ref askedAt) > 1200) { Interlocked.Exchange(ref tookAt, Environment.TickCount); StopJob(); Session s = session; if (s != null) s.StopAction(); } };
@@ -365,6 +365,7 @@ namespace Vaani
         const string Hidden = "refused: this window is private (password, bank or keys). The person must do this part.";
 
         const string NeedsHelper = "failed: this program runs as administrator and Windows does not let Vaani touch it. Tell the person to choose \"एडमिन ऐप भी संभालो\" in Vaani's menu once.";
+        const string ClaudeApp = "refused: the Claude app is in front there and Vaani never clicks or types in it. Bring the window you need to the front first (open_app, or window restore), then look again.";
         static void Browse(string url) { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
 
         string Do(string name, Dictionary<string, object> a, CancellationToken stop)
@@ -456,6 +457,7 @@ namespace Vaani
 
             // Everything below acts inside the front window.
             if (Rules.IsPrivate(front.Title)) return Hidden;
+            if (Rules.IsClaudeApp(front.Process) && name != "read_window" && name != "scroll") return ClaudeApp;
             if (name == "read_window") return Names.Read(front.Handle);
             if (front.Admin) return NeedsHelper + " Closing it with close_app may still work.";
             switch (name)
@@ -503,7 +505,7 @@ namespace Vaani
             if (risky || (AskAll ? Rules.IsRiskyLabel(label) : Rules.IsGraveLabel(label)) && label.Length < 60 || Rules.IsShell(front.Process))
                 if (!Confirm("\"" + (label == "" ? "इस जगह" : Short(label)) + "\" पर क्लिक करूँ?\n" + Short(front.Title))) return Refused;
             foreach (Win w in Win.All()) // the click may land on a different window than the front one
-                if (!w.Minimized && w.Box.Contains(x, y)) { if (Rules.IsPrivate(w.Title)) return Hidden; break; }
+                if (!w.Minimized && w.Box.Contains(x, y)) { if (Rules.IsPrivate(w.Title)) return Hidden; if (Rules.IsClaudeApp(w.Process)) return ClaudeApp; break; }
             stop.ThrowIfCancellationRequested();
             Hand.Click(x, y, kind); Wait(700, stop);
             return "clicked" + (label == "" ? "" : ": " + Short(label));

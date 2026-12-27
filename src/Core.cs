@@ -54,6 +54,8 @@ namespace Vaani
         public static bool IsProgramFile(string path) { return Runs.IsMatch(path ?? ""); }
         static readonly Regex Secret = new Regex(@"password|passcode|\bpin\b|\botp\b|\bcvv\b|api.?key|पासवर्ड|पिन|ओटीपी", Opt);
         public static bool IsSecret(string text) { return HasCardNumber(text) || Secret.IsMatch(text ?? ""); }
+        // Vaani never clicks or types in the Claude app: a stray click there could approve something for the person.
+        public static bool IsClaudeApp(string process) { return string.Equals(process ?? "", "claude", StringComparison.OrdinalIgnoreCase); }
         public static bool IsBrowser(string process) { return Array.IndexOf(new[] { "chrome", "msedge", "firefox", "brave", "opera", "vivaldi" }, (process ?? "").ToLowerInvariant()) >= 0; }
         public static bool IsShell(string process) { return !string.IsNullOrEmpty(process) && Shells.IsMatch(process); }
         public static bool HasCardNumber(string text) { return CardNumber.IsMatch(text ?? ""); }
