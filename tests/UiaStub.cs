@@ -1,0 +1,10 @@
+// compile-time stand-in for Windows' UI Automation; never shipped
+namespace System.Windows.Automation {
+ public class AutomationProperty{} public class ControlType{ public string ProgrammaticName{get{return "";}} public static ControlType Button,Hyperlink,MenuItem,TabItem,Edit,ListItem,CheckBox,RadioButton,ComboBox,TreeItem; }
+ public enum TreeScope{Descendants=4} public abstract class Condition{} public class PropertyCondition:Condition{public PropertyCondition(AutomationProperty p,object v){}} public class AndCondition:Condition{public AndCondition(params Condition[] c){}}
+ public class CacheRequest{ public void Add(AutomationProperty p){} public System.IDisposable Activate(){return null;} }
+ public class AutomationElementCollection:System.Collections.IEnumerable{ public System.Collections.IEnumerator GetEnumerator(){return null;} }
+ public class AutomationPattern{} public class ValuePattern{ public static AutomationPattern Pattern; public struct I{public string Value{get{return "";}}} public I Current{get{return new I();}} } public class TextRange{ public string GetText(int n){return "";} } public class TextPattern{ public static AutomationPattern Pattern; public TextRange DocumentRange{get{return null;}} }
+ public class AutomationElement{ public bool TryGetCurrentPattern(AutomationPattern p,out object o){o=null;return false;}  public struct Info{ public string Name{get{return "";}} public bool IsPassword{get{return false;}} public System.Windows.Rect BoundingRectangle{get{return new System.Windows.Rect();}} public ControlType ControlType{get{return null;}} }
+  public Info Current{get{return new Info();}} public Info Cached{get{return new Info();}} public static AutomationElement FromPoint(System.Windows.Point p){return null;} public static AutomationElement FocusedElement{get{return null;}} public static AutomationElement FromHandle(System.IntPtr h){return null;}
+  public AutomationElementCollection FindAll(TreeScope s,Condition c){return null;} public static AutomationProperty NameProperty,BoundingRectangleProperty,ControlTypeProperty,IsOffscreenProperty,IsEnabledProperty; } }

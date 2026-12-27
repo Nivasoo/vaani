@@ -1,0 +1,29 @@
+# Fetches Vaani's speech files from their official homes and checks every byte. Skips files that are already right.
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$dir = Join-Path $PSScriptRoot 'files'
+New-Item -ItemType Directory -Force $dir | Out-Null
+$rel = 'https://github.com/k2-fsa/sherpa-onnx/releases/download'
+$want = @(
+  @{ name = 'voice.onnx'; url = "$rel/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx"; sha = 'CE2C5DB3FB2C438F1D58DE35577C951BC27EA0D41EF74968DE4A480A1A59E39B' },
+  @{ name = 'silero_vad.onnx'; url = "$rel/asr-models/silero_vad.onnx"; sha = '9E2449E1087496D8D4CABA907F23E0BD3F78D91FA552479BB9C23AC09CBB1FD6' },
+  @{ name = 'sherpa-onnx-c-api.dll'; pack = $true; sha = 'A04ECAA783110BB823E712E0B15F9C38382D793E40410BA9350929B6716C07EC' },
+  @{ name = 'onnxruntime.dll'; pack = $true; sha = '7F66F939A881BAF4F46A2216496798EDF4A1429878B646D12674AA62F27D8A25' }
+)
+function Good($f, $sha) { (Test-Path $f) -and ((Get-FileHash $f -Algorithm SHA256).Hash -eq $sha) }
+$packUrl = 'https://registry.npmjs.org/sherpa-onnx-win-x64/-/sherpa-onnx-win-x64-2.0.4.tgz'
+$packSha = 'C06FD841B2B3C62B2C4F31B47A5262C4924D30872C2F4B6BA415F8CC40E44CEE'
+foreach ($w in $want) {
+  $to = Join-Path $dir $w.name
+  if (Good $to $w.sha) { continue }
+  Write-Host "Getting $($w.name) ..."
+  if ($w.pack) {
+    $tgz = Join-Path $dir 'pack.tgz'
+    if (-not (Good $tgz $packSha)) { Invoke-WebRequest $packUrl -OutFile $tgz -UseBasicParsing }
+    if (-not (Good $tgz $packSha)) { throw 'The speech library is not the expected file.' }
+    & "$env:SystemRoot\System32\tar.exe" -xzf $tgz -C $dir --strip-components 1 "package/$($w.name)"
+  } else { Invoke-WebRequest $w.url -OutFile $to -UseBasicParsing }
+  if (-not (Good $to $w.sha)) { Remove-Item $to -ErrorAction SilentlyContinue; throw "$($w.name) is not the expected file." }
+}
+Remove-Item (Join-Path $dir 'pack.tgz') -ErrorAction SilentlyContinue

@@ -1,0 +1,7 @@
+Vaani uses these open-source parts, unchanged:
+- sherpa-onnx 2.0.4 (sherpa-onnx-c-api.dll), Apache License 2.0, https://github.com/k2-fsa/sherpa-onnx
+- ONNX Runtime (onnxruntime.dll), MIT License, Copyright (c) Microsoft Corporation, https://github.com/microsoft/onnxruntime
+- Silero VAD (silero_vad.onnx), MIT License, https://github.com/snakers4/silero-vad
+- WeSpeaker ResNet34-LM trained on VoxCeleb (voice.onnx), https://github.com/wenet-e2e/wespeaker , model licence CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+
+Studied for ideas, no code copied: DeskDive, Jiwa, Opensky, OpenUltron.
