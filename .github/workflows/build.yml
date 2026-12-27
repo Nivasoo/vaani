@@ -43,3 +43,13 @@ jobs:
           python tests/make-clips.py clips
           out/EarTest.exe files/hindi.onnx files/hindi-tokens.txt clips
           exit $LASTEXITCODE
+      - name: Start the app and run its own self test (some checks need a real laptop, so this only reports)
+        shell: pwsh
+        run: |
+          Copy-Item files/* out/ -Force
+          $p = Start-Process out/Vaani.exe -PassThru; Start-Sleep 12
+          if ($p.HasExited) { Get-Content out/log.txt -ErrorAction SilentlyContinue; throw "Vaani closed by itself" }
+          $p.Refresh(); "running, $([int]($p.WorkingSet64 / 1MB)) MB"
+          Stop-Process $p
+          Start-Process out/Vaani.exe --selftest -Wait
+          Get-Content out/selftest.txt -Encoding utf8
