@@ -54,6 +54,7 @@ namespace Vaani
         public static bool IsProgramFile(string path) { return Runs.IsMatch(path ?? ""); }
         static readonly Regex Secret = new Regex(@"password|passcode|\bpin\b|\botp\b|\bcvv\b|api.?key|पासवर्ड|पिन|ओटीपी", Opt);
         public static bool IsSecret(string text) { return HasCardNumber(text) || Secret.IsMatch(text ?? ""); }
+        public static bool IsBrowser(string process) { return Array.IndexOf(new[] { "chrome", "msedge", "firefox", "brave", "opera", "vivaldi" }, (process ?? "").ToLowerInvariant()) >= 0; }
         public static bool IsShell(string process) { return !string.IsNullOrEmpty(process) && Shells.IsMatch(process); }
         public static bool HasCardNumber(string text) { return CardNumber.IsMatch(text ?? ""); }
 
@@ -285,6 +286,7 @@ namespace Vaani
                 Tool("reminder", "Remind the person later, or list or clear reminders.", new[]{"action"}, "action", Enum("What to do","add","list","clear"), "minutes", P("NUMBER","Minutes from now"), "text", P("STRING","What to remind")),
                 Tool("memory", "Remember a fact or a routine for good, or forget it.", new[]{"action"}, "action", Enum("What to do","save","forget","list"), "text", P("STRING","The fact or routine, or words from the one to forget")),
                 Tool("status", "Battery, memory, disk, Wi-Fi and which apps use the most memory.", new string[0]),
+                Tool("folder", "Open one of the person's usual folders.", new[]{"name"}, "name", Enum("Which","downloads","documents","pictures","desktop","music","videos","this_pc")),
                 Tool("settings", "Open a page of Windows Settings.", new[]{"page"}, "page", Enum("Page","home","network","bluetooth","display","sound","battery","storage","apps","update","privacy","mouse","language")),
                 Tool("screenshot", "Save a picture of the screen in Pictures.", new string[0]),
                 Tool("skill", "Read exact steps and shortcuts for one app before a longer job in it.", new[]{"name"}, "name", Enum("Which", Skills.Names)),

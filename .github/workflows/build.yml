@@ -15,8 +15,31 @@ jobs:
           "%NET%\csc.exe" /nologo /codepage:65001 /platform:x64 /target:winexe /win32icon:vaani.ico /out:out\Vaani.exe /r:System.dll,System.Core.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,System.Security.dll,System.Net.Http.dll,System.Management.dll /r:"%NET%\WPF\UIAutomationClient.dll" /r:"%NET%\WPF\UIAutomationTypes.dll" /r:"%NET%\WPF\WindowsBase.dll" src\*.cs || exit /b 1
           "%NET%\csc.exe" /nologo /codepage:65001 /target:winexe /out:out\VaaniHelper.exe helper\Helper.cs || exit /b 1
           "%NET%\csc.exe" /nologo /codepage:65001 /platform:x64 /out:out\Tests.exe /r:System.dll,System.Core.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,System.Net.Http.dll,System.Management.dll /r:"%NET%\WPF\UIAutomationClient.dll" /r:"%NET%\WPF\UIAutomationTypes.dll" /r:"%NET%\WPF\WindowsBase.dll" src\Core.cs src\Remote.cs src\More.cs src\Brain.cs src\Win.cs src\Voice.cs tests\Tests.cs || exit /b 1
+          set "REFS=/r:System.dll,System.Core.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,System.Net.Http.dll,System.Management.dll /r:%NET%\WPF\UIAutomationClient.dll /r:%NET%\WPF\UIAutomationTypes.dll /r:%NET%\WPF\WindowsBase.dll"
+          set "PARTS=src\Core.cs src\Remote.cs src\More.cs src\Brain.cs src\Win.cs src\Voice.cs src\Local.cs src\Ear.cs src\Speak.cs src\ClaudeCode.cs"
+          for %%T in (LocalTests ClaudeTests FakeClaude EarTest) do "%NET%\csc.exe" /nologo /codepage:65001 /platform:x64 /out:out\%%T.exe %REFS% %PARTS% tests\%%T.cs || exit /b 1
       - name: Run the tests
         shell: cmd
         run: |
           xcopy /e /i /q skills out\skills
           out\Tests.exe
+          if errorlevel 1 exit /b 1
+          out\LocalTests.exe || exit /b 1
+          out\ClaudeTests.exe || exit /b 1
+      - name: The real Claude Code accepts our options and can talk to our tools
+        shell: cmd
+        run: |
+          call npm install -g @anthropic-ai/claude-code
+          call claude --version
+          out\ClaudeTests.exe real || exit /b 1
+          call claude mcp add vaani -- "%CD%\out\Vaani.exe" --mcp test
+          call claude mcp list
+      - name: Hear Hindi commands with the real model
+        shell: pwsh
+        run: |
+          ./get-files.ps1
+          Copy-Item files/*.dll out/
+          pip install -q piper-tts huggingface_hub numpy
+          python tests/make-clips.py clips
+          out/EarTest.exe files/hindi.onnx files/hindi-tokens.txt clips
+          exit $LASTEXITCODE

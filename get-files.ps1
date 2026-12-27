@@ -8,6 +8,8 @@ $rel = 'https://github.com/k2-fsa/sherpa-onnx/releases/download'
 $want = @(
   @{ name = 'voice.onnx'; url = "$rel/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx"; sha = 'CE2C5DB3FB2C438F1D58DE35577C951BC27EA0D41EF74968DE4A480A1A59E39B' },
   @{ name = 'silero_vad.onnx'; url = "$rel/asr-models/silero_vad.onnx"; sha = '9E2449E1087496D8D4CABA907F23E0BD3F78D91FA552479BB9C23AC09CBB1FD6' },
+  @{ name = 'hindi.onnx'; url = 'https://huggingface.co/daxpatel235/sherpa-onnx-indicconformer-hi-ctc-int8/resolve/main/model.int8.onnx'; sha = '00DA0B531B40CA5E85047D228BE4737D3D2B2A7C3B02CB47B43C74A512A7DB3E' },
+  @{ name = 'hindi-tokens.txt'; url = 'https://huggingface.co/daxpatel235/sherpa-onnx-indicconformer-hi-ctc-int8/resolve/main/tokens.txt'; sha = '152E58DC9469FEB8F74FB006245616AD7CD91B3F7A5ACE72EC53F970DB10C981' },
   @{ name = 'sherpa-onnx-c-api.dll'; pack = $true; sha = 'A04ECAA783110BB823E712E0B15F9C38382D793E40410BA9350929B6716C07EC' },
   @{ name = 'onnxruntime.dll'; pack = $true; sha = '7F66F939A881BAF4F46A2216496798EDF4A1429878B646D12674AA62F27D8A25' }
 )

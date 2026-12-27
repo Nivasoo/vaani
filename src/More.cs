@@ -101,6 +101,7 @@ namespace Vaani
         interface IVolume { int a(); int b(); int c(); int d(); [PreserveSig] int Set(float v, IntPtr ctx); int e(); [PreserveSig] int Get(out float v); int f(); int g(); int h(); int i(); [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, IntPtr ctx); }
         static IVolume Open() { IDevice d; object o; var id = typeof(IVolume).GUID; ((IDeviceList)new DeviceList()).GetDefaultAudioEndpoint(0, 1, out d); d.Activate(ref id, 23, IntPtr.Zero, out o); return (IVolume)o; }
         public static int Volume { get { float v; Open().Get(out v); return (int)Math.Round(v * 100); } }
+        public static int Brightness { get { try { using (var s = new System.Management.ManagementObjectSearcher("root\\wmi", "SELECT CurrentBrightness FROM WmiMonitorBrightness")) foreach (System.Management.ManagementObject m in s.Get()) return Convert.ToInt32(m["CurrentBrightness"]); } catch (Exception) { } return 50; } }
         public static string Set(string kind, int percent)
         {
             percent = Math.Max(0, Math.Min(100, percent));
@@ -116,6 +117,7 @@ namespace Vaani
 
     public static class Pc
     {
+        public static readonly Dictionary<string, string> Folders = new Dictionary<string, string> { { "downloads", "shell:Downloads" }, { "documents", "shell:Personal" }, { "pictures", "shell:My Pictures" }, { "desktop", "shell:Desktop" }, { "music", "shell:My Music" }, { "videos", "shell:My Video" }, { "this_pc", "shell:MyComputerFolder" } };
         [StructLayout(LayoutKind.Sequential)] class Mem { public int size = 64, load; public ulong total, free, a, b, c, d, e; }
         [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx([In, Out] Mem m);
         public static string Status()

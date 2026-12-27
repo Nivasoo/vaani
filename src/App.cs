@@ -17,7 +17,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Vaani")]
 [assembly: AssemblyProduct("Vaani")]
 [assembly: AssemblyCompany("KK15 AI Technology Pvt. Ltd.")]
-[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
 
 namespace Vaani
 {
@@ -76,6 +76,10 @@ namespace Vaani
         Remote remote; bool fromPhone, phoneDone; string phoneSaid = ""; long phoneAt; readonly Queue<string> toSend = new Queue<string>();
         readonly Memory memory = new Memory(() => Store.Secret("memory"), v => Store.Secret("memory", v));
         readonly Reminders reminders = new Reminders(() => Store.Secret("reminders"), v => Store.Secret("reminders", v));
+        // Without a key the laptop listens and speaks by itself, and the person's own Claude Code thinks. With Gemini chosen, Gemini does all three.
+        static bool UseGemini { get { return Store.Get("engine", "claude") == "gemini" && Store.Key != "" && !geminiFull; } }
+        static volatile bool geminiFull; Ear ear; long earAt; readonly object earLock = new object(); Sentence sentence; CancellationTokenSource job; readonly SemaphoreSlim jobs = new SemaphoreSlim(1); int waiting; long talkAt = -100000;
+        bool Awake { get { return running != null || on || job != null; } }
         static bool OwnerOnly { get { return Store.Get("ownerOnly", "yes") == "yes"; } }
         static string Here(string f) { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, f); }
         readonly float dpi = 1f; double level; Point orbAt; readonly Stopwatch clock = Stopwatch.StartNew(); double lastDraw; Bitmap canvas;
@@ -109,13 +113,13 @@ namespace Vaani
             base.OnHandleCreated(e);
             N.SetWindowDisplayAffinity(Handle, 0x11); // keep the bar out of the pictures
             bool a = N.RegisterHotKey(Handle, 1, 0x4003, 0x20), b = N.RegisterHotKey(Handle, 2, 0x4003, 0x51);
-            spin.Start(); Say(a ? "गोले पर क्लिक करके या Ctrl+Alt+Space दबाकर बोलिए" : "गोले पर क्लिक करके बोलिए"); Log.Line("start 0.2");
+            spin.Start(); Say(a ? "गोले पर क्लिक करके या Ctrl+Alt+Space दबाकर बोलिए" : "गोले पर क्लिक करके बोलिए"); Log.Line("start 0.3");
             watch = new Watch();
             watch.Escape += delegate { Halt("रुक गई"); };
-            watch.Took += delegate { if (acting && !asking && Environment.TickCount - Interlocked.Read(ref askedAt) > 1200) { Interlocked.Exchange(ref tookAt, Environment.TickCount); Session s = session; if (s != null) s.StopAction(); } };
+            watch.Took += delegate { if (acting && !asking && Environment.TickCount - Interlocked.Read(ref askedAt) > 1200) { Interlocked.Exchange(ref tookAt, Environment.TickCount); StopJob(); Session s = session; if (s != null) s.StopAction(); } };
             tick.Start();
         }
-        protected override void OnShown(EventArgs e) { base.OnShown(e); BeginInvoke(new Action(delegate { if (Store.Key == "") AskKey(); if (Store.Key != "" && OwnerOnly && Store.Owner == null) Learn(); PhoneOn(); if (Store.Key != "" && (!OwnerOnly || Store.Owner != null) && Store.Get("autoListen", "no") == "yes") TurnOn(); })); }
+        protected override void OnShown(EventArgs e) { base.OnShown(e); BeginInvoke(new Action(delegate { if (OwnerOnly && Store.Owner == null) Learn(); PhoneOn(); if ((!OwnerOnly || Store.Owner != null) && Store.Get("autoListen", "no") == "yes") TurnOn(); })); }
 
         protected override void WndProc(ref Message m)
         {
@@ -124,7 +128,7 @@ namespace Vaani
         }
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            tick.Stop(); spin.Stop(); Stop(""); tray.Visible = false; if (vad != null) vad.Dispose(); if (remote != null) remote.Dispose(); if (print != null) print.Dispose();
+            tick.Stop(); spin.Stop(); Stop(""); tray.Visible = false; if (vad != null) vad.Dispose(); if (remote != null) remote.Dispose(); if (print != null) print.Dispose(); StopJob(); lock (earLock) if (ear != null) { ear.Dispose(); ear = null; }
             N.UnregisterHotKey(Handle, 1); N.UnregisterHotKey(Handle, 2);
             if (watch != null) watch.Dispose();
             base.OnFormClosing(e);
@@ -133,31 +137,87 @@ namespace Vaani
         // ---------- turning on and off ----------
         void Toggle() { if (on) Stop("माइक बंद। गोले पर क्लिक करके जगाइए"); else TurnOn(); }
 
-        void TurnOn()
+        void TurnOn() { geminiFull = false; TurnOnLocal(); }
+        void TurnOnLocal()
         {
-            if (Store.Key == "") { AskKey(); if (Store.Key == "") return; }
+            bool gemini = UseGemini;
             if (OwnerOnly)
             {
                 float[] me = Store.Owner; if (me == null) { Learn(); me = Store.Owner; if (me == null) return; }
                 // If the voice check cannot run, stay deaf rather than listen to everyone.
                 try { LoadVoice(); } catch (Exception e) { Log.Line("voice: " + e.Message); Set(State.Off, "आवाज़ पहचान नहीं चली। INSTALL दोबारा चलाइए"); return; }
                 var vp = print; var v = vad; v.Reset(); gate = new VoiceGate(x => VoicePrint.Match(me, vp.Of(x))) { IsSpeech = v.Speech };
-                gate.Decided += delegate(bool ok, double score) { Log.Line("voice " + (ok ? "owner " : "other ") + score.ToString("0.00")); if (ok) Glance(); else Ui(delegate { if (state == State.Listening) Say("दूसरी आवाज़ थी, अनसुनी कर दी"); }); };
+                gate.Decided += delegate(bool ok, double score) { Log.Line("voice " + (ok ? "owner " : "other ") + score.ToString("0.00")); if (ok) { if (UseGemini) Glance(); } else Ui(delegate { if (state == State.Listening) Say("दूसरी आवाज़ थी, अनसुनी कर दी"); }); };
             }
-            else gate = null;
+            else if (gemini) gate = null;
+            else
+            {
+                try { LoadVoice(); } catch (Exception e) { Log.Line("voice: " + e.Message); Set(State.Off, "सुनने वाली फाइल नहीं मिली। INSTALL दोबारा चलाइए"); return; }
+                vad.Reset(); gate = new VoiceGate(x => 1) { IsSpeech = vad.Speech };
+            }
+            if (!gemini)
+            {
+                if (!File.Exists(Here("hindi.onnx"))) { Set(State.Off, "हिंदी सुनने वाली फाइल नहीं है। INSTALL दोबारा चलाइए"); return; }
+                sentence = new Sentence(); sentence.Began += delegate { Interlocked.Exchange(ref lastVoice, Environment.TickCount); Task.Run(() => { try { LoadEar(); } catch (Exception e) { Log.Line("ear: " + e.Message); } }); Ui(delegate { if (state == State.Standby) Set(State.Listening, "सुन रही हूँ"); }); };
+                sentence.Ended += pcm => Task.Run(() => Understand(pcm));
+                if (speaker == null) speaker = new Speaker(); on = true; Interlocked.Exchange(ref lastVoice, Environment.TickCount); talkAt = Environment.TickCount; mic = new Mic(OnMic); Set(State.Listening, "सुन रही हूँ, बोलिए"); return;
+            }
+            sentence = null;
             lock (wake) wake.Clear();
             on = true; mic = new Mic(OnMic); if (running == null) Connect(); else Set(State.Listening, "सुन रही हूँ, बोलिए");
         }
+        Ear LoadEar() { lock (earLock) { earAt = Environment.TickCount; if (ear == null) ear = new Ear(Here("hindi.onnx"), Here("hindi-tokens.txt")); return ear; } }
+        void Understand(byte[] pcm)
+        {
+            string t; try { lock (earLock) { t = LoadEar().Hear(pcm); } } catch (Exception e) { Log.Line("ear: " + e.Message); Ui(delegate { Say("सुनने में दिक्कत आई, मेमोरी कम हो सकती है"); }); return; }
+            if (t.Replace(" ", "").Length < 2) return;
+            Ui(delegate
+            {
+                // Everyday commands always work. Anything else goes to Claude only when she is spoken to, so that ordinary talk in the room is not sent out.
+                if (Local.Parse(t) != null || Local.Called(t) || Environment.TickCount - talkAt < 30000) Order(t); else Say("मुझसे कहना हो तो पहले \"वाणी\" बोलिए");
+            });
+        }
+
+        // One request from voice, keyboard or phone: first the commands Vaani knows by herself, then Claude.
+        async void Work(string text)
+        {
+            List<Step> steps = Local.Parse(text); Log.Line("order " + (steps == null ? "for claude" : string.Join("+", steps.Select(x => x.Tool).ToArray())));
+            if (steps != null && steps[0].Tool == "stop") { StopJob(); if (speaker != null) speaker.Hush(); Set(on ? State.Listening : State.Off, "रुक गई"); PhoneSay("रुक गई"); return; }
+            if (steps != null && steps[0].Tool == "sleep") { StopJob(); Stop("सो रही हूँ। Ctrl+Alt+Space दबाकर जगाइए"); return; }
+            if (waiting >= 3) { Say("पहले के काम पूरे होने दीजिए"); return; }
+            waiting++; await jobs.WaitAsync(); var mine = job = new CancellationTokenSource(); string say = "";
+            try
+            {
+                Set(State.Working, null);
+                say = await Task.Run(() =>
+                {
+                    if (steps == null) { string c = ClaudeCode.Run(text, Store.Get("name", "प्रशिक बॉस"), memory.Text, this, mine.Token); return c.StartsWith("problem:") ? ClaudeCode.Explain(c) : c; }
+                    var said = new List<string>();
+                    foreach (Step x in steps) { mine.Token.ThrowIfCancellationRequested(); string res = Act(x.Tool, x.Args, mine.Token), one = Local.Reply(x, res); if (one != "" && !said.Contains(one)) said.Add(one); if (Local.Failed(res)) break; if (steps.Count > 1) Thread.Sleep(400); }
+                    return string.Join(", ", said.ToArray());
+                });
+            }
+            catch (OperationCanceledException) { say = ""; }
+            catch (Exception e) { Log.Line("work: " + e.Message); say = "यह नहीं हो पाया"; }
+            finally { job = null; waiting--; jobs.Release(); }
+            Interlocked.Exchange(ref lastVoice, Environment.TickCount); if (IsDisposed) return;
+            Set(on ? State.Listening : State.Off, say == "" ? null : say); if (say == "" && !mine.IsCancellationRequested && fromPhone) say = "हो गया"; PhoneSay(say);
+            Speaker sp = speaker; if (on && sp != null && say != "" && !mine.IsCancellationRequested) { byte[] v = null; await Task.Run(() => { try { v = Speak.Pcm(say); } catch (Exception e) { Log.Line("speak: " + e.Message); } }); if (v != null && on) { sp.Play(v); Set(State.Speaking, null); while (on && sp.Talking) await Task.Delay(150); if (on && state == State.Speaking) Set(State.Listening, null); } }
+            if (steps == null) talkAt = Environment.TickCount;
+        }
+        void PhoneSay(string t) { if (!fromPhone || UseGemini && running != null) return; phoneSaid = t; PhoneAnswer(); }
+        void StopJob() { var j = job; if (j != null) try { j.Cancel(); } catch (ObjectDisposedException) { } }
+
         void LoadVoice() { if (print == null) print = new VoicePrint(Here("voice.onnx")); if (vad == null) vad = new VadModel(Here("silero_vad.onnx")); }
 
         async void Connect()
         {
-            string key = Store.Key; if (key == "") { Stop("लैपटॉप पर Gemini key नहीं डली है।"); return; }
+            string key = Store.Key; if (key == "") { Stop("Gemini key नहीं डली है।"); return; }
             var mine = running = new CancellationTokenSource();
             if (state != State.Listening) Set(State.Joining, null);
             Interlocked.Exchange(ref lastVoice, Environment.TickCount);
             if (speaker == null) speaker = new Speaker();
-            string resume = null, message = ""; int fails = 0, model = 0; bool search = true;
+            bool keep; string resume = null, message = ""; int fails = 0, model = 0; bool search = true;
             while (!mine.IsCancellationRequested)
             {
                 var s = new Session(this); session = s; string facts = memory.Text;
@@ -175,7 +235,9 @@ namespace Vaani
                 Set(State.Joining, "दोबारा जुड़ रही हूँ…");
                 try { await Task.Delay(1000 * fails, mine.Token); } catch (OperationCanceledException) { return; }
             }
-            if (running == mine) Stop(message);
+            if (running != mine) return;
+            if (message == Session.Explain("quota exceeded", out keep, out keep)) { bool was = on; Stop(""); geminiFull = true; Say("Gemini की आज की लिमिट पूरी हो गई, अब बिना key के चल रही हूँ"); if (was) TurnOnLocal(); return; }
+            Stop(message);
         }
 
         // Closes the line to the AI but keeps listening on this laptop only; the owner's voice opens it again.
@@ -196,19 +258,20 @@ namespace Vaani
         }
         void Halt(string why)
         {
-            Session s = session; if (s == null) return;
-            s.StopAction(); if (speaker != null) speaker.Hush();
+            Session s = session; if (s == null && job == null) return;
+            StopJob(); if (s != null) s.StopAction(); if (speaker != null) speaker.Hush();
             Interlocked.Exchange(ref tookAt, Environment.TickCount);
-            Set(State.Listening, why);
+            Set(on || s != null ? State.Listening : State.Off, why);
         }
 
         void OnMic(byte[] pcm)
         {
             Session s = session; Speaker sp = speaker; VoiceGate g = gate; bool live = s != null && s.IsReady;
             // Without headphones the mic hears Vaani herself and she would interrupt herself, so she gets silence while she talks.
-            if (sp != null && sp.Talking && Store.Get("headphones", "no") != "yes") { if (g != null) g.Reset(); if (live) s.SendAudio(new byte[pcm.Length]); return; }
+            if (sp != null && sp.Talking && Store.Get("headphones", "no") != "yes") { if (g != null) g.Reset(); if (sentence != null) sentence.Reset(); if (live) s.SendAudio(new byte[pcm.Length]); return; }
             if (state == State.Listening) level = Math.Max(level, Math.Min(1, VoiceGate.Loudness(pcm) / 5000));
             List<byte[]> pass = g == null ? new List<byte[]> { pcm } : g.Push(pcm);
+            Sentence q = sentence; if (q != null) { foreach (byte[] p in pass) q.Push(p); return; }
             if (live) { lock (wake) { foreach (byte[] w in wake) s.SendAudio(w); wake.Clear(); } foreach (byte[] p in pass) s.SendAudio(p); return; }
             bool first;
             lock (wake)
@@ -227,6 +290,8 @@ namespace Vaani
             if (remote != null && remote.IsPaired) N.SetThreadExecutionState(1);
             foreach (string t in reminders.Due(DateTime.UtcNow)) Remind(t);
             if (on && mic != null && mic.Error != "") { Stop(mic.Error); return; }
+            // The listening model takes memory, so it leaves when nobody has spoken for a while.
+            if (ear != null && job == null && Environment.TickCount - Interlocked.Read(ref earAt) > IdleMinutes * 60000) { Task.Run(() => { lock (earLock) if (ear != null) { ear.Dispose(); ear = null; } }); if (on && sentence != null) Set(State.Standby, "पास में हूँ, बस बोलिए"); }
             if (running == null) return;
             if (fromPhone && phoneDone && !acting && Environment.TickCount - phoneAt > 3000) PhoneAnswer();
             if (!acting && !fromPhone && Environment.TickCount - Interlocked.Read(ref lastVoice) > IdleMinutes * 60000) { Rest(); return; }
@@ -266,7 +331,7 @@ namespace Vaani
         {
             if (Environment.TickCount - Interlocked.Read(ref tookAt) < 1500) return "stopped: the person is using the mouse or keyboard. Wait for a new request.";
             acting = true; Interlocked.Exchange(ref lastVoice, Environment.TickCount);
-            Ui(delegate { if (running != null) Set(State.Working, null); phoneDone = false; });
+            Ui(delegate { if (Awake) Set(State.Working, null); phoneDone = false; });
             try { if (N.Locked() && name != "wifi" && name != "sleep" && name != "status" && name != "reminder" && name != "memory") return "failed: the laptop is on the lock screen or a Windows permission screen. The person must unlock it."; string done; try { done = Do(name, a, stop); } catch (OperationCanceledException) { Log.Action(name, a, "stopped"); throw; } catch (Exception e) { done = "failed: " + e.Message; } Log.Action(name, a, done); return done; }
             finally { acting = false; Ui(delegate { if (running != null) Set(State.Listening, null); }); }
         }
@@ -285,7 +350,14 @@ namespace Vaani
             {
                 case "look": return "ok";
                 case "sleep": Ui(delegate { Stop("सो रही हूँ। Ctrl+Alt+Space दबाकर जगाइए"); }); return "ok";
-                case "close_app": return Win.Close(Json.Str(a, "name"), Json.Str(a, "force") == "True");
+                case "close_app":
+                {
+                    // "Close YouTube" means that tab, not the whole browser with all its other tabs.
+                    Win b = Win.Find(Json.Str(a, "name")); string n = Json.Str(a, "name").Trim().ToLowerInvariant();
+                    if (b != null && n != "" && Rules.IsBrowser(b.Process) && b.Title.ToLowerInvariant().Contains(n) && !n.Contains("chrome") && !n.Contains("edge") && !n.Contains("firefox") && !n.Contains("brave") && !n.Contains("opera"))
+                    { string was = b.Title; b.Show(); Wait(400, stop); Again(b); Hand.Combo(Rules.ParseCombo("ctrl+w")); Wait(900, stop); Win now = Win.Find(n); return now != null && now.Title == was ? "still open: the tab may be asking something" : "closed the tab"; }
+                }
+                return Win.Close(Json.Str(a, "name"), Json.Str(a, "force") == "True");
                 case "list_windows": return string.Join("\n", Win.All().Where(w => w.Title != "Program Manager").Select(w => (Rules.IsPrivate(w.Title) ? "(private window)" : w.Title) + " [" + w.Process + "]" + (w.Minimized ? " minimized" : "")).ToArray());
                 case "play_youtube": { string q = Json.Str(a, "query"); if (q == "") return "failed: nothing to play"; string u = Pc.YouTube(q); Browse(u); Wait(3000, stop); return u.Contains("/watch") ? "playing the first result" : "opened the search results; click a video"; }
                 case "whatsapp":
@@ -300,7 +372,8 @@ namespace Vaani
                     if (Json.Str(a, "action") == "set") { if (t == "") return "failed: no text"; Invoke(new Action(delegate { Clipboard.SetText(t); })); return "copied"; }
                     Invoke(new Action(delegate { got = Clipboard.ContainsText() ? Clipboard.GetText() : ""; })); if (got == "") return "the clipboard has no text"; if (Rules.IsSecret(got)) return "refused: the clipboard looks like a password or card number"; return got.Length > 4000 ? got.Substring(0, 4000) : got;
                 }
-                case "level": return Level.Set(Json.Str(a, "kind"), (int)Json.Num(a, "percent", 50));
+                case "level": { string k = Json.Str(a, "kind"); double by = Json.Num(a, "change", 0); return Level.Set(k, by != 0 ? (k == "volume" ? Level.Volume : Level.Brightness) + (int)by : (int)Json.Num(a, "percent", 50)); }
+                case "folder": { string f; if (!Pc.Folders.TryGetValue(Json.Str(a, "name"), out f)) return "failed: unknown folder"; Process.Start("explorer.exe", f); Wait(1200, stop); return "opened"; }
                 case "reminder": return reminders.Do(Json.Str(a, "action"), Json.Num(a, "minutes", double.NaN), Json.Str(a, "text"), DateTime.UtcNow);
                 case "memory": return memory.Do(Json.Str(a, "action"), Json.Str(a, "text"));
                 case "status": return Pc.Status();
@@ -441,10 +514,11 @@ namespace Vaani
             r.Paired += n => Ui(delegate { Store.Set("phone", n.ToString()); Set(state, "मोबाइल जुड़ गया"); });
             r.Problem += t => Ui(delegate { if (remote == r) { remote = null; r.Dispose(); } Set(state, t); });
             r.Command += t => Ui(delegate { PhoneCommand(t); });
-            r.Halt += () => Ui(delegate { fromPhone = false; toSend.Clear(); Halt("मोबाइल से रोका गया"); });
+            r.Halt += () => Ui(delegate { toSend.Clear(); fromPhone = false; Halt("मोबाइल से रोका गया"); });
             r.Picture += () => { byte[] p = N.Locked() ? null : Picture(false); if (p == null) r.Say("लैपटॉप लॉक है, तस्वीर नहीं ले सकती।"); else r.Photo(p); };
             r.Voice += async ogg =>
             {
+                if (Store.Key == "" || !UseGemini) { await r.Say("अभी वॉइस नोट नहीं सुन सकती, लिखकर भेजिए।"); return; }
                 string t = ""; try { t = await r.Words(ogg, Store.Key, "https://generativelanguage.googleapis.com"); } catch (Exception) { }
                 if (t == "") await r.Say("वॉइस नोट समझ नहीं आया। लिखकर भेजिए।"); else { await r.Say("सुना: " + t); Ui(delegate { PhoneCommand(t); }); }
             };
@@ -457,7 +531,8 @@ namespace Vaani
         }
         void Order(string text)
         {
-            Heard(text); Session s = session; if (s != null && s.IsReady) { Glance(); s.SendText(text); return; }
+            Heard(text); if (!UseGemini || Local.Parse(text) != null) { freshTurn = true; Work(text); return; }
+            Session s = session; if (s != null && s.IsReady) { Glance(); s.SendText(text); return; }
             toSend.Enqueue(text); if (running == null) Connect();
         }
         void PhoneAnswer()
@@ -560,11 +635,38 @@ namespace Vaani
             if (remote != null) menu.Items.Add("मोबाइल हटाओ", null, delegate { remote.Dispose(); remote = null; Store.Secret("telegram", ""); Store.Set("phone", "0"); Say("मोबाइल हटा दिया"); });
             Switch("Windows के साथ चालू हो", AutoStart, () => AutoStart = !AutoStart);
             Switch("खुलते ही सुनना शुरू करो", Store.Get("autoListen", "no") == "yes", () => Store.Set("autoListen", Store.Get("autoListen", "no") == "yes" ? "no" : "yes"));
-            menu.Items.Add("Gemini key बदलिए…", null, delegate { AskKey(); });
+            menu.Items.Add(new ToolStripSeparator());
+            bool gem = Store.Get("engine", "claude") == "gemini";
+            menu.Items.Add(new ToolStripMenuItem("दिमाग़: Claude (key नहीं चाहिए)", null, delegate { Pick("claude"); }) { Checked = !gem });
+            menu.Items.Add(new ToolStripMenuItem("दिमाग़: Gemini Live (key चाहिए)", null, delegate { if (Store.Key == "") AskKey(); if (Store.Key != "") Pick("gemini"); }) { Checked = gem });
+            menu.Items.Add("Claude से जोड़िए…", null, delegate { JoinClaude(); });
+            if (Speak.Voice == null) menu.Items.Add("बोलने के लिए हिंदी आवाज़ लगाइए…", null, delegate { Speak.Forget(); MessageBox.Show(this, "Windows की सेटिंग खुलेगी। \"Add voices\" दबाकर Hindi (India) चुनिए। लगने के बाद वाणी को बंद करके दोबारा खोलिए।", "वाणी"); Process.Start("ms-settings:speech"); });
+            if (gem) menu.Items.Add("Gemini key बदलिए…", null, delegate { AskKey(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("पूरी तरह बंद (Ctrl+Alt+Q)", null, delegate { Close(); });
         }
         void Switch(string text, bool value, Action flip) { menu.Items.Add(new ToolStripMenuItem(text, null, delegate { flip(); }) { Checked = value }); }
+        void Pick(string engine) { bool was = on; Stop(""); Store.Set("engine", engine); geminiFull = false; Say(engine == "gemini" ? "अब Gemini से चल रही हूँ" : "अब बिना Gemini key के चल रही हूँ"); if (was) TurnOn(); }
+        void JoinClaude()
+        {
+            string exe = ClaudeCode.Find();
+            if (exe == null)
+            {
+                if (MessageBox.Show(this, "इस लैपटॉप पर Claude Code नहीं मिला। यह Anthropic का अपना प्रोग्राम है और इसमें आपका Claude Pro या Max प्लान चलता है।\n\nइसकी साइट खोलूँ? उसे लगाने के बाद यही बटन दोबारा दबाइए।", "वाणी", MessageBoxButtons.YesNo) == DialogResult.Yes) Browse("https://code.claude.com/docs/en/setup");
+                return;
+            }
+            Say("Claude को जाँच रही हूँ…");
+            Task.Run(() =>
+            {
+                string r; try { r = ClaudeCode.Run("Reply with only the word READY. Use no tools.", Store.Get("name", "प्रशिक बॉस"), "", this, CancellationToken.None); } catch (Exception e) { Log.Line("claude: " + e.Message); r = "problem: failed"; }
+                ClaudeCode.Fresh();
+                Ui(delegate
+                {
+                    if (!r.StartsWith("problem:")) { Say("Claude जुड़ा है, अब कुछ भी कहिए"); return; } Say(ClaudeCode.Explain(r));
+                    if (r == "problem: login" && MessageBox.Show(this, "Claude Code लगा है, पर उसमें लॉगिन नहीं है। उसकी अपनी विंडो खोलूँ? लॉगिन आप उसी में कीजिए, वाणी उसे नहीं देखती।", "वाणी", MessageBoxButtons.YesNo) == DialogResult.Yes) { Directory.CreateDirectory(ClaudeCode.Work); Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = ClaudeCode.Work }); }
+                });
+            });
+        }
         void WriteCommand()
         {
                         Win back = Win.Front();
@@ -572,7 +674,7 @@ namespace Vaani
                 if (f.ShowDialog(this) == DialogResult.OK && f.Value != "")
                 {
                     if (back.Handle != IntPtr.Zero && back.Title != "") back.Show();
-                    Order(f.Value);
+                    if (Environment.TickCount - Interlocked.Read(ref tookAt) < 1500) Interlocked.Exchange(ref tookAt, Environment.TickCount - 100000); Order(f.Value);
                 }
         }
         void AskKey()
@@ -586,6 +688,7 @@ namespace Vaani
         static void Main(string[] args)
         {
             if (args.Length > 0 && args[0] == "--selftest") { N.SetProcessDPIAware(); SelfTest.Run(); return; }
+            if (args.Length > 1 && args[0] == "--mcp") { Bridge.Talk(args[1], Console.OpenStandardInput(), Console.OpenStandardOutput()); return; }
             bool first;
             using (new Mutex(true, "Vaani.KK15", out first))
             {

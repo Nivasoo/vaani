@@ -19,6 +19,7 @@ namespace Vaani
         }
         static void Save() { File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "selftest.txt"), Out.ToString(), new UTF8Encoding(false)); }
         static Win Wait(string title, int ms) { for (int i = 0; i < ms; i += 200) { Win w = Win.Find(title); if (w != null) return w; Thread.Sleep(200); } return null; }
+        static byte[] Slow(byte[] p) { int n = p.Length / 2 * 2 / 3; var r = new byte[n * 2]; for (int i = 0; i < n; i++) { short v = BitConverter.ToInt16(p, Math.Min(p.Length - 2, i * 3 / 2 * 2)); r[i * 2] = (byte)v; r[i * 2 + 1] = (byte)(v >> 8); } return r; } // 24 to 16 kHz
         public static void Run()
         {
             string here = AppDomain.CurrentDomain.BaseDirectory; Out.AppendLine("Vaani self test " + DateTime.Now); var none = CancellationToken.None;
@@ -45,6 +46,10 @@ namespace Vaani
             Check("files", () => { string r = Files.Do("recycle", @"C:\Windows\notepad.exe", "", q => false); return r.StartsWith("refused") ? "system files are safe" : "FAIL"; });
             Check("youtube", () => { string u = Pc.YouTube("lofi music"); return u.Contains("watch?v=") ? "found a video" : "SKIP opens the search page instead"; });
             Check("owner's voice", () => { using (var p = new VoicePrint(Path.Combine(here, "voice.onnx"))) using (var v = new VadModel(Path.Combine(here, "silero_vad.onnx"))) { v.Speech(new byte[2560]); return p.Of(new byte[64000]) == null ? "FAIL" : "both models load"; } });
+            Check("commands without AI", () => { var l = Local.Parse("वाणी टास्क मैनेजर बंद कर दो"); return l != null && l[0].Tool == "close_app" && Local.Parse("आवाज़ चालीस कर दो") != null ? "understood" : "FAIL"; });
+            Check("Hindi hearing", () => { var t = System.Diagnostics.Stopwatch.StartNew(); using (var ear = new Ear(Path.Combine(here, "hindi.onnx"), Path.Combine(here, "hindi-tokens.txt"))) { long load = t.ElapsedMilliseconds; t.Restart(); ear.Hear(new byte[96000]); long one = t.ElapsedMilliseconds; byte[] v = Speak.Pcm("टास्क मैनेजर बंद कर दो"); string got = v == null ? "no Windows voice to test with" : ear.Hear(Slow(v)); using (var me = System.Diagnostics.Process.GetCurrentProcess()) return "loads in " + load + " ms, 3 s of sound takes " + one + " ms, memory " + me.WorkingSet64 / 1048576 + " MB, heard: " + got; } });
+            Check("Hindi speaking", () => Speak.Voice == null ? "SKIP Windows has no Hindi voice" : Speak.Voice + ", " + (Speak.Pcm("नमस्ते") ?? new byte[0]).Length + " bytes");
+            Check("Claude Code", () => { string e = ClaudeCode.Find(); if (e == null) return "SKIP not installed"; string r = ClaudeCode.Run("Reply with only the word READY. Use no tools.", "Test", "", null, none); ClaudeCode.Fresh(); return r.StartsWith("problem:") ? "SKIP installed, " + r : "answers"; });
             Check("skills", () => Skills.Names.Length > 5 ? Skills.Names.Length + " cards" : "FAIL");
             Check("orb", () => { using (var b = new Bitmap(128, 128)) using (var g = Graphics.FromImage(b)) { Orb.Draw(g, new RectangleF(0, 0, 128, 128), 1, 0.5, State.Speaking); return b.GetPixel(64, 64).A > 200 ? "draws" : "FAIL"; } });
             using (var me = System.Diagnostics.Process.GetCurrentProcess()) Out.AppendLine("memory " + me.WorkingSet64 / 1048576 + " MB in this test");
