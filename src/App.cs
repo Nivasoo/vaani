@@ -17,7 +17,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Vaani")]
 [assembly: AssemblyProduct("Vaani")]
 [assembly: AssemblyCompany("KK15 AI Technology Pvt. Ltd.")]
-[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.4.1.0")]
 
 namespace Vaani
 {
@@ -113,7 +113,7 @@ namespace Vaani
             base.OnHandleCreated(e);
             N.SetWindowDisplayAffinity(Handle, 0x11); // keep the bar out of the pictures
             bool a = N.RegisterHotKey(Handle, 1, 0x4003, 0x20), b = N.RegisterHotKey(Handle, 2, 0x4003, 0x51);
-            spin.Start(); Say(a ? "गोले पर क्लिक करके या Ctrl+Alt+Space दबाकर बोलिए" : "गोले पर क्लिक करके बोलिए"); Log.Line("start 0.4");
+            spin.Start(); Say(a ? "गोले पर क्लिक करके या Ctrl+Alt+Space दबाकर बोलिए" : "गोले पर क्लिक करके बोलिए"); Log.Line("start 0.4.1");
             watch = new Watch();
             watch.Escape += delegate { Halt("रुक गई"); };
             watch.Took += delegate { if (acting && !asking && Environment.TickCount - Interlocked.Read(ref askedAt) > 1200) { Interlocked.Exchange(ref tookAt, Environment.TickCount); StopJob(); Session s = session; if (s != null) s.StopAction(); } };
@@ -689,7 +689,7 @@ namespace Vaani
                 Ui(delegate
                 {
                     if (!r.StartsWith("problem:")) { Say("Claude जुड़ा है, अब कुछ भी कहिए"); return; } Say(ClaudeCode.Explain(r));
-                    if (r == "problem: login" && MessageBox.Show(this, "Claude Code लगा है, पर उसमें लॉगिन नहीं है। उसकी अपनी विंडो खोलूँ? लॉगिन आप उसी में कीजिए, वाणी उसे नहीं देखती।", "वाणी", MessageBoxButtons.YesNo) == DialogResult.Yes) { Directory.CreateDirectory(ClaudeCode.Work); Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = ClaudeCode.Work }); }
+                    if (r == "problem: login" && MessageBox.Show(this, "Claude Code लगा है, पर उसमें लॉगिन नहीं है। उसकी अपनी विंडो खोलूँ? लॉगिन आप उसी में कीजिए, वाणी उसे नहीं देखती।", "वाणी", MessageBoxButtons.YesNo) == DialogResult.Yes) { ClaudeCode.SignIn(); Say("ब्राउज़र में अपने Claude खाते से लॉगिन कीजिए"); }
                 });
             });
         }

@@ -33,6 +33,20 @@ jobs:
           call claude --version
           mkdir ext && tar -xf out\Vaani.mcpb -C ext && call npx -y @anthropic-ai/mcpb validate ext\manifest.json || exit /b 1
           out\ClaudeTests.exe real || exit /b 1
+          echo A laptop whose claude goes through a local router with an old token must still go straight to Anthropic
+          if not exist "%USERPROFILE%\.claude" mkdir "%USERPROFILE%\.claude"
+          echo {"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:20128","ANTHROPIC_AUTH_TOKEN":"old-router-token","ANTHROPIC_DEFAULT_SONNET_MODEL":"cc/claude-old"}}> "%USERPROFILE%\.claude\settings.json"
+          echo --- without Vaani's settings
+          echo hi| call claude -p --output-format json --max-turns 1
+          echo --- with them
+          echo hi| call claude -p --output-format json --max-turns 1 --settings "%APPDATA%\Vaani\claude-settings.json"
+          call claude --settings "%APPDATA%\Vaani\claude-settings.json" auth status
+          set "ANTHROPIC_BASE_URL=http://127.0.0.1:20128"
+          set "ANTHROPIC_AUTH_TOKEN=old-router-token"
+          out\ClaudeTests.exe real || exit /b 1
+          set "ANTHROPIC_BASE_URL="
+          set "ANTHROPIC_AUTH_TOKEN="
+          del "%USERPROFILE%\.claude\settings.json"
           call claude mcp add vaani -- "%CD%\out\Vaani.exe" --mcp test
           call claude mcp list
       - name: Hear Hindi commands with the real model

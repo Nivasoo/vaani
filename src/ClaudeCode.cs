@@ -37,6 +37,20 @@ namespace Vaani
             "- Use your own skills when one fits. Files you create go in the current folder; tell the person the file name.\n" +
             (string.IsNullOrEmpty(facts) ? "" : "What Vaani remembers about the person:\n" + facts + "\n");
         }
+        // Some laptops send claude through a local gateway or router. Vaani's own runs always go straight to Anthropic with the person's own sign-in; other uses of claude stay as they are.
+        static readonly string[] Detours = { "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_CUSTOM_HEADERS" };
+        static ProcessStartInfo Direct(ProcessStartInfo i) { foreach (string n in Detours) i.EnvironmentVariables.Remove(n); i.EnvironmentVariables["ANTHROPIC_BASE_URL"] = "https://api.anthropic.com"; return i; }
+        public static string DirectSettings()
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Vaani"), f = Path.Combine(dir, "claude-settings.json"); Directory.CreateDirectory(dir);
+            var env = Json.Obj("ANTHROPIC_BASE_URL", "https://api.anthropic.com"); foreach (string n in Detours) env[n] = ""; File.WriteAllText(f, Json.Write(Json.Obj("env", env)), new UTF8Encoding(false)); return f;
+        }
+        // Opens Claude Code's own sign-in in its own window; the browser does the rest.
+        public static void SignIn()
+        {
+            string exe = Find(); Directory.CreateDirectory(Work);
+            Process.Start(Direct(new ProcessStartInfo(Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe", "/d /s /k \"\"" + exe + "\" --settings \"" + DirectSettings() + "\" auth login\"") { UseShellExecute = false, WorkingDirectory = Work }));
+        }
         public static void Fresh() { session = ""; }
 
         // Runs one request. Returns the words to say. "problem: ..." when Claude Code could not do it.
@@ -56,7 +70,7 @@ namespace Vaani
         {
             // Only Vaani's tools, Claude's skills, web reading, and files inside the Vaani folder. No shell. Anything else is denied, not asked.
             return "-p --output-format json --model sonnet --max-turns 40 --permission-mode dontAsk --strict-mcp-config --mcp-config \"" + cfg + "\" --append-system-prompt-file \"" + rules + "\"" +
-                " --tools \"Skill,Read,Glob,Grep,Write,Edit,WebSearch,WebFetch\" --allowedTools \"mcp__vaani,Skill,WebSearch,WebFetch,Read(./**),Write(./**),Edit(./**)\"" + (resume == "" ? "" : " --resume " + resume);
+                " --settings \"" + DirectSettings() + "\" --tools \"Skill,Read,Glob,Grep,Write,Edit,WebSearch,WebFetch\" --allowedTools \"mcp__vaani,Skill,WebSearch,WebFetch,Read(./**),Write(./**),Edit(./**)\"" + (resume == "" ? "" : " --resume " + resume);
         }
         static string Once(string exe, string text, string cfg, string rules, string resume, string pipe, IHost host, CancellationToken stop)
         {
@@ -67,7 +81,7 @@ namespace Vaani
                 var server = Task.Run(() => Bridge.Serve(pipe, host, done.Token));
                 try
                 {
-                    using (Process p = Process.Start(i)) using (stop.Register(() => Kill(p)))
+                    using (Process p = Process.Start(Direct(i))) using (stop.Register(() => Kill(p)))
                     {
                         var got = p.StandardOutput.ReadToEndAsync(); var err = p.StandardError.ReadToEndAsync();
                         byte[] b = new UTF8Encoding(false).GetBytes(text); p.StandardInput.BaseStream.Write(b, 0, b.Length); p.StandardInput.BaseStream.Flush(); p.StandardInput.Close();
@@ -90,7 +104,7 @@ namespace Vaani
             if (d != null && Json.Str(d, "is_error") != "True" && say != "") { id = Json.Str(d, "session_id"); return say == "SILENT" ? "" : say; }
             if (d != null && Json.Str(d, "subtype") == "error_max_turns") { id = Json.Str(d, "session_id"); return "problem: too long"; }
             if (resumed && low.Contains("no conversation")) return "problem: resume";
-            if (low.Contains("/login") || low.Contains("not logged in") || low.Contains("authentication") || low.Contains("invalid api key") || low.Contains("oauth")) return "problem: login";
+            if (low.Contains("/login") || low.Contains("not logged in") || low.Contains("authentication") || low.Contains("invalid api key") || low.Contains("oauth") || low.Contains("401")) return "problem: login";
             if (low.Contains("limit")) return "problem: limit"; if (low.Contains("unknown option")) return "problem: old";
             Log.Line("claude: " + (error + " " + say).Trim().Replace('\n', ' ')); return "problem: failed";
         }
@@ -146,7 +160,7 @@ namespace Vaani
         }
         public static string Manifest()
         {
-            return Json.Write(Json.Obj("manifest_version", "0.3", "name", "vaani", "display_name", "Vaani", "version", "0.4.0", "description", "Lets Claude use this Windows laptop through Vaani: open apps and web pages, click, type, read windows, files, volume, Wi-Fi.",
+            return Json.Write(Json.Obj("manifest_version", "0.3", "name", "vaani", "display_name", "Vaani", "version", "0.4.1", "description", "Lets Claude use this Windows laptop through Vaani: open apps and web pages, click, type, read windows, files, volume, Wi-Fi.",
                 "author", Json.Obj("name", "Prashik Milind Bansod"), "license", "MIT", "compatibility", Json.Obj("platforms", new[] { "win32" }),
                 "server", Json.Obj("type", "binary", "entry_point", "Vaani.exe", "mcp_config", Json.Obj("command", "${__dirname}/Vaani.exe", "args", new[] { "--mcp", "app" })),
                 "tools", Offered().Select(t => (object)Json.Obj("name", Json.Str(t, "name"), "description", Json.Str(t, "description"))).ToArray()));

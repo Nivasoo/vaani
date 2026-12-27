@@ -39,7 +39,7 @@ Windows 10 or 11, 64-bit.
 | **Claude Code** (default for the rest) | [Claude Code](https://code.claude.com/docs/en/setup) installed and signed in by you, on your own plan | anything in your own words, long jobs, your Claude skills |
 | **Gemini Live** (menu) | your own key | live spoken conversation |
 
-Vaani starts your own unmodified `claude` program and gives it her laptop tools through a local MCP server. She never sees, asks for or stores your Claude sign-in. Your plan's usage limits apply. Claude gets no shell from her and can write files only in `Documents\Vaani`. If you ship a product built on this, read Anthropic's [terms for Claude Code](https://code.claude.com/docs/en/legal-and-compliance) first.
+Vaani starts your own unmodified `claude` program and gives it her laptop tools through a local MCP server. She never sees, asks for or stores your Claude sign-in. Your plan's usage limits apply. Her runs always go straight to Anthropic, even if your other uses of `claude` go through a gateway or router. Claude gets no shell from her and can write files only in `Documents\Vaani`. If you ship a product built on this, read Anthropic's [terms for Claude Code](https://code.claude.com/docs/en/legal-and-compliance) first.
 
 **Claude can use Vaani too.** Tick "Claude ऐप को मेरे हाथ दो" in the menu and open the `Vaani.mcpb` file she makes. The Claude desktop app can then open your browser, click, type, read windows and handle files through her, under the same rules, and Esc stops it. It is off until you turn it on. For Claude Code: `claude mcp add --scope user vaani -- "%LOCALAPPDATA%\Programs\Vaani\Vaani.exe" --mcp app`.
 
